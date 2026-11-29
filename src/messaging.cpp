@@ -17,6 +17,27 @@ static constexpr std::size_t DEFAULT_BYTES_SNAPSHOT = 256 * 1024;
 static constexpr std::size_t MIN_INITIAL_BYTES_UPDATES = 4 * 1024;
 static constexpr std::size_t MAX_INITIAL_BYTES_UPDATES = 16 * 1024 * 1024;
 
+static SessionStatus convert(nplex::session_t::status_e status)
+{
+    switch (status)
+    {
+        case nplex::session_t::status_e::INITIALIZING:
+            assert(false);
+            [[fallthrough]];
+        case nplex::session_t::status_e::CONNECTED:
+            return SessionStatus::CONNECTED;
+        case nplex::session_t::status_e::SYNCHRONIZING:
+            return SessionStatus::SYNCHRONIZING;
+        case nplex::session_t::status_e::SYNCHRONIZED:
+            return SessionStatus::SYNCHRONIZED;
+        case nplex::session_t::status_e::DISCONNECTED:
+            return SessionStatus::DISCONNECTED;
+    }
+
+    assert(false);
+    return SessionStatus::CONNECTED;
+}
+
 [[nodiscard]]
 static std::vector<nplex::update_t> get_updates(const nplex::snapshot_t &snapshot, const nplex::user_ptr &user = nullptr)
 {
@@ -343,40 +364,13 @@ fb::DetachedBuffer nplex::create_sessions_push(std::size_t cid, rev_t crev, cons
     assert(session->user());
 
     FlatBufferBuilder builder(512);
-    ExitCode exit_code = ExitCode::CONNECTED;
-
-    switch (session->error())
-    {
-        case 0:
-            exit_code = ExitCode::CONNECTED;
-            break;
-        case ERR_CLOSED_BY_PEER:
-            exit_code = ExitCode::CLOSED_BY_USER;
-            break;
-        case ERR_CLOSED_BY_LOCAL:
-            exit_code = ExitCode::CLOSED_BY_SERVER;
-            break;
-        case ERR_CONNECTION_LOST:
-            exit_code = ExitCode::CON_LOST;
-            break;
-        case ERR_UNACK:
-            exit_code = ExitCode::EXCD_LIMITS;
-            break;
-        case ERR_DATA_RETRIEVAL:
-            exit_code = ExitCode::CLOSED_BY_SERVER;
-            break;
-        default:
-            exit_code = ExitCode::COMM_ERROR;
-            break;
-    }
 
     auto off = CreateSession(
         builder,
         builder.CreateString(session->user()->name),
         builder.CreateString(session->addr().str()),
-        exit_code,
-        static_cast<uint64_t>(session->created_at().count()),
-        static_cast<uint64_t>(session->disconnected_at().count())
+        static_cast<uint64_t>(session->connected_at().count()),
+        convert(session->status())
     );
 
     auto msg = CreateMessage(builder, 
@@ -665,9 +659,8 @@ bool nplex::sessions_response_builder_t::append(const session_ptr &session)
         m_builder,
         m_builder.CreateString(session->user()->name),
         m_builder.CreateString(session->addr().str()),
-        ExitCode::CONNECTED,
-        static_cast<uint64_t>(session->created_at().count()),
-        0
+        static_cast<uint64_t>(session->connected_at().count()),
+        convert(session->status())
     );
 
     if (off.IsNull())

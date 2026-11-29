@@ -306,10 +306,7 @@ void nplex::context_t::release_session(session_t *session)
     if (session->user() && session->user()->num_connections > 0)
         session->user()->num_connections--;
 
-    auto ptr = session->shared_from_this();
-    assert(ptr->is_closed());
-    publish(ptr);
-
+    assert(session->is_closed());
     m_sessions.erase(it);
 
     if (!m_running && m_sessions.empty())
@@ -361,17 +358,17 @@ void nplex::context_t::on_updates_written_2()
 
     m_rev_w = updates.back().meta->rev;
 
-    publish(updates);
+    publish_updates(updates);
     update_cache(updates);
 }
 
-void nplex::context_t::publish(std::span<const update_t> updates)
+void nplex::context_t::publish_updates(std::span<const update_t> updates)
 {
     for (auto &session : m_sessions)
         session->push_updates(updates);
 }
 
-void nplex::context_t::publish(const session_ptr &session)
+void nplex::context_t::publish_session(const session_ptr &session)
 {
     if (!session || !session->is_logged())
         return;

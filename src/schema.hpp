@@ -79,48 +79,6 @@ struct UpdatesRequestBuilder;
 struct UpdatesResponse;
 struct UpdatesResponseBuilder;
 
-enum class ExitCode : int8_t {
-  CONNECTED = 0,
-  CLOSED_BY_SERVER = 1,
-  CLOSED_BY_USER = 2,
-  COMM_ERROR = 3,
-  CON_LOST = 4,
-  EXCD_LIMITS = 5,
-  MIN = CONNECTED,
-  MAX = EXCD_LIMITS
-};
-
-inline const ExitCode (&EnumValuesExitCode())[6] {
-  static const ExitCode values[] = {
-    ExitCode::CONNECTED,
-    ExitCode::CLOSED_BY_SERVER,
-    ExitCode::CLOSED_BY_USER,
-    ExitCode::COMM_ERROR,
-    ExitCode::CON_LOST,
-    ExitCode::EXCD_LIMITS
-  };
-  return values;
-}
-
-inline const char * const *EnumNamesExitCode() {
-  static const char * const names[7] = {
-    "CONNECTED",
-    "CLOSED_BY_SERVER",
-    "CLOSED_BY_USER",
-    "COMM_ERROR",
-    "CON_LOST",
-    "EXCD_LIMITS",
-    nullptr
-  };
-  return names;
-}
-
-inline const char *EnumNameExitCode(ExitCode e) {
-  if (::flatbuffers::IsOutRange(e, ExitCode::CONNECTED, ExitCode::EXCD_LIMITS)) return "";
-  const size_t index = static_cast<size_t>(e);
-  return EnumNamesExitCode()[index];
-}
-
 enum class LoginCode : int8_t {
   AUTHORIZED = 0,
   INVALID_CREDENTIALS = 1,
@@ -298,6 +256,42 @@ bool VerifyMsgContent(::flatbuffers::VerifierTemplate<B> &verifier, const void *
 template <bool B = false>
 bool VerifyMsgContentVector(::flatbuffers::VerifierTemplate<B> &verifier, const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *values, const ::flatbuffers::Vector<MsgContent> *types);
 
+enum class SessionStatus : int8_t {
+  CONNECTED = 0,
+  SYNCHRONIZING = 1,
+  SYNCHRONIZED = 2,
+  DISCONNECTED = 3,
+  MIN = CONNECTED,
+  MAX = DISCONNECTED
+};
+
+inline const SessionStatus (&EnumValuesSessionStatus())[4] {
+  static const SessionStatus values[] = {
+    SessionStatus::CONNECTED,
+    SessionStatus::SYNCHRONIZING,
+    SessionStatus::SYNCHRONIZED,
+    SessionStatus::DISCONNECTED
+  };
+  return values;
+}
+
+inline const char * const *EnumNamesSessionStatus() {
+  static const char * const names[5] = {
+    "CONNECTED",
+    "SYNCHRONIZING",
+    "SYNCHRONIZED",
+    "DISCONNECTED",
+    nullptr
+  };
+  return names;
+}
+
+inline const char *EnumNameSessionStatus(SessionStatus e) {
+  if (::flatbuffers::IsOutRange(e, SessionStatus::CONNECTED, SessionStatus::DISCONNECTED)) return "";
+  const size_t index = static_cast<size_t>(e);
+  return EnumNamesSessionStatus()[index];
+}
+
 enum class SubmitCode : int8_t {
   ACCEPTED = 0,
   TRY_LATER = 1,
@@ -305,7 +299,7 @@ enum class SubmitCode : int8_t {
   REJECTED_PERMISSION = 3,
   REJECTED_OLD_REVISION = 4,
   REJECTED_INTEGRITY = 5,
-  REJECTED_ENSURE = 6,
+  REJECTED_DEPENDENCY = 6,
   ERROR_INVALID_REVISION = 7,
   ERROR_DUPLICATE_KEY = 8,
   ERROR_INVALID_KEY = 9,
@@ -322,7 +316,7 @@ inline const SubmitCode (&EnumValuesSubmitCode())[11] {
     SubmitCode::REJECTED_PERMISSION,
     SubmitCode::REJECTED_OLD_REVISION,
     SubmitCode::REJECTED_INTEGRITY,
-    SubmitCode::REJECTED_ENSURE,
+    SubmitCode::REJECTED_DEPENDENCY,
     SubmitCode::ERROR_INVALID_REVISION,
     SubmitCode::ERROR_DUPLICATE_KEY,
     SubmitCode::ERROR_INVALID_KEY,
@@ -339,7 +333,7 @@ inline const char * const *EnumNamesSubmitCode() {
     "REJECTED_PERMISSION",
     "REJECTED_OLD_REVISION",
     "REJECTED_INTEGRITY",
-    "REJECTED_ENSURE",
+    "REJECTED_DEPENDENCY",
     "ERROR_INVALID_REVISION",
     "ERROR_DUPLICATE_KEY",
     "ERROR_INVALID_KEY",
@@ -1113,9 +1107,8 @@ struct Session FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_USERNAME = 4,
     VT_ADDRESS = 6,
-    VT_CODE = 8,
-    VT_SINCE = 10,
-    VT_UNTIL = 12
+    VT_SINCE = 8,
+    VT_STATUS = 10
   };
   const ::flatbuffers::String *username() const {
     return GetPointer<const ::flatbuffers::String *>(VT_USERNAME);
@@ -1123,14 +1116,11 @@ struct Session FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *address() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ADDRESS);
   }
-  nplex::msgs::ExitCode code() const {
-    return static_cast<nplex::msgs::ExitCode>(GetField<int8_t>(VT_CODE, 0));
-  }
   uint64_t since() const {
     return GetField<uint64_t>(VT_SINCE, 0);
   }
-  uint64_t until() const {
-    return GetField<uint64_t>(VT_UNTIL, 0);
+  nplex::msgs::SessionStatus status() const {
+    return static_cast<nplex::msgs::SessionStatus>(GetField<int8_t>(VT_STATUS, 0));
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1139,9 +1129,8 @@ struct Session FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(username()) &&
            VerifyOffsetRequired(verifier, VT_ADDRESS) &&
            verifier.VerifyString(address()) &&
-           VerifyField<int8_t>(verifier, VT_CODE, 1) &&
            VerifyField<uint64_t>(verifier, VT_SINCE, 8) &&
-           VerifyField<uint64_t>(verifier, VT_UNTIL, 8) &&
+           VerifyField<int8_t>(verifier, VT_STATUS, 1) &&
            verifier.EndTable();
   }
 };
@@ -1156,14 +1145,11 @@ struct SessionBuilder {
   void add_address(::flatbuffers::Offset<::flatbuffers::String> address) {
     fbb_.AddOffset(Session::VT_ADDRESS, address);
   }
-  void add_code(nplex::msgs::ExitCode code) {
-    fbb_.AddElement<int8_t>(Session::VT_CODE, static_cast<int8_t>(code), 0);
-  }
   void add_since(uint64_t since) {
     fbb_.AddElement<uint64_t>(Session::VT_SINCE, since, 0);
   }
-  void add_until(uint64_t until) {
-    fbb_.AddElement<uint64_t>(Session::VT_UNTIL, until, 0);
+  void add_status(nplex::msgs::SessionStatus status) {
+    fbb_.AddElement<int8_t>(Session::VT_STATUS, static_cast<int8_t>(status), 0);
   }
   explicit SessionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -1182,15 +1168,13 @@ inline ::flatbuffers::Offset<Session> CreateSession(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Offset<::flatbuffers::String> username = 0,
     ::flatbuffers::Offset<::flatbuffers::String> address = 0,
-    nplex::msgs::ExitCode code = nplex::msgs::ExitCode::CONNECTED,
     uint64_t since = 0,
-    uint64_t until = 0) {
+    nplex::msgs::SessionStatus status = nplex::msgs::SessionStatus::CONNECTED) {
   SessionBuilder builder_(_fbb);
-  builder_.add_until(until);
   builder_.add_since(since);
   builder_.add_address(address);
   builder_.add_username(username);
-  builder_.add_code(code);
+  builder_.add_status(status);
   return builder_.Finish();
 }
 
@@ -1203,18 +1187,16 @@ inline ::flatbuffers::Offset<Session> CreateSessionDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     const char *username = nullptr,
     const char *address = nullptr,
-    nplex::msgs::ExitCode code = nplex::msgs::ExitCode::CONNECTED,
     uint64_t since = 0,
-    uint64_t until = 0) {
+    nplex::msgs::SessionStatus status = nplex::msgs::SessionStatus::CONNECTED) {
   auto username__ = username ? _fbb.CreateString(username) : 0;
   auto address__ = address ? _fbb.CreateString(address) : 0;
   return nplex::msgs::CreateSession(
       _fbb,
       username__,
       address__,
-      code,
       since,
-      until);
+      status);
 }
 
 struct SessionsPush FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1667,7 +1649,7 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TX_TYPE = 8,
     VT_UPSERTS = 10,
     VT_DELETES = 12,
-    VT_ENSURES = 14,
+    VT_DEPENDS = 14,
     VT_FORCE = 16
   };
   uint64_t cid() const {
@@ -1685,8 +1667,8 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *deletes() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_DELETES);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *ensures() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_ENSURES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *depends() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_DEPENDS);
   }
   bool force() const {
     return GetField<uint8_t>(VT_FORCE, 0) != 0;
@@ -1703,9 +1685,9 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_DELETES) &&
            verifier.VerifyVector(deletes()) &&
            verifier.VerifyVectorOfStrings(deletes()) &&
-           VerifyOffset(verifier, VT_ENSURES) &&
-           verifier.VerifyVector(ensures()) &&
-           verifier.VerifyVectorOfStrings(ensures()) &&
+           VerifyOffset(verifier, VT_DEPENDS) &&
+           verifier.VerifyVector(depends()) &&
+           verifier.VerifyVectorOfStrings(depends()) &&
            VerifyField<uint8_t>(verifier, VT_FORCE, 1) &&
            verifier.EndTable();
   }
@@ -1730,8 +1712,8 @@ struct SubmitRequestBuilder {
   void add_deletes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> deletes) {
     fbb_.AddOffset(SubmitRequest::VT_DELETES, deletes);
   }
-  void add_ensures(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> ensures) {
-    fbb_.AddOffset(SubmitRequest::VT_ENSURES, ensures);
+  void add_depends(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> depends) {
+    fbb_.AddOffset(SubmitRequest::VT_DEPENDS, depends);
   }
   void add_force(bool force) {
     fbb_.AddElement<uint8_t>(SubmitRequest::VT_FORCE, static_cast<uint8_t>(force), 0);
@@ -1754,12 +1736,12 @@ inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequest(
     uint32_t tx_type = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::KeyValue>>> upserts = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> deletes = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> ensures = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> depends = 0,
     bool force = false) {
   SubmitRequestBuilder builder_(_fbb);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_ensures(ensures);
+  builder_.add_depends(depends);
   builder_.add_deletes(deletes);
   builder_.add_upserts(upserts);
   builder_.add_tx_type(tx_type);
@@ -1779,11 +1761,11 @@ inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequestDirect(
     uint32_t tx_type = 0,
     const std::vector<::flatbuffers::Offset<nplex::msgs::KeyValue>> *upserts = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *deletes = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *ensures = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *depends = nullptr,
     bool force = false) {
   auto upserts__ = upserts ? _fbb.CreateVector<::flatbuffers::Offset<nplex::msgs::KeyValue>>(*upserts) : 0;
   auto deletes__ = deletes ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*deletes) : 0;
-  auto ensures__ = ensures ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*ensures) : 0;
+  auto depends__ = depends ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*depends) : 0;
   return nplex::msgs::CreateSubmitRequest(
       _fbb,
       cid,
@@ -1791,7 +1773,7 @@ inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequestDirect(
       tx_type,
       upserts__,
       deletes__,
-      ensures__,
+      depends__,
       force);
 }
 

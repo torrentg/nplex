@@ -18,9 +18,6 @@
   - etc
 * Modify user
   - Add is_admin attribute
-* Modify session msg
-  - Add synced
-  - Add lrev
 * Add Unix Domain Sockets (AF_UNIX) connection
   - Only for administration tasks
   - Add admin messages (schema4)
@@ -31,4 +28,9 @@
   - Support log file rotation
   - Disconnect sessions
   - Terminate server
-* Rename ensures to preconditions ?
+* Add database name (ex. test-8a31) to:
+  - config
+  - journals
+  - snapshot files
+  - startup
+  - login-msg

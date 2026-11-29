@@ -249,7 +249,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
 
     auto upserts = msg->upserts();
     auto deletes = msg->deletes();
-    auto ensures = msg->ensures();
+    auto depends = msg->depends();
     rev_t crev = msg->crev();
 
     if (upserts)
@@ -326,14 +326,14 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
     if (!forced && upd.upserts.empty() && upd.deletes.empty())
         return msgs::SubmitCode::NO_MODIFICATIONS;
 
-    if (ensures)
+    if (depends)
     {
-        for (auto ensure : *ensures)
+        for (auto depend : *depends)
         {
-            if (!ensure || ensure->size() == 0)
+            if (!depend || depend->size() == 0)
                 return msgs::SubmitCode::INVALID_MESSAGE;
 
-            const char *pattern = ensure->c_str();
+            const char *pattern = depend->c_str();
             std::string_view prefix{pattern, strcspn(pattern, "*?")};
 
             auto it = (prefix.empty() ? m_data.begin() : m_data.lower_bound(prefix));
@@ -355,7 +355,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
                 }
 
                 if (it->second->rev() > crev)
-                    return msgs::SubmitCode::REJECTED_ENSURE;
+                    return msgs::SubmitCode::REJECTED_DEPENDENCY;
 
                 ++it;
             }

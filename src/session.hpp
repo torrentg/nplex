@@ -3,15 +3,12 @@
 #include "common.hpp"
 #include "schema.hpp"
 #include "connection.hpp"
-#include <flatbuffers/flatbuffers.h>
-#include <uv.h>
 
 namespace nplex {
 
 // Forward declarations
 struct user_t;
 struct context_t;
-class store_t;
 struct read_updates_task_t;
 struct build_snapshot_task_t;
 using user_ptr = std::shared_ptr<user_t>;
@@ -19,32 +16,40 @@ using context_ptr = std::shared_ptr<context_t>;
 
 /**
  * Class representing a client session.
- * 
- * server_t is accessed via tcp.loop->data.
  */
 class session_t : public std::enable_shared_from_this<session_t>
 {
   public:
 
-    // constructor and destructor
+    // Internal types
+    enum class status_e : uint8_t {
+        INITIALIZING,
+        CONNECTED,
+        SYNCHRONIZING,
+        SYNCHRONIZED,
+        DISCONNECTED
+    };
+
+    // Constructor and destructor
     session_t(const context_ptr &context, uv_stream_t *stream);
     ~session_t() = default;
     session_t(const session_t &) = delete;
     session_t & operator=(const session_t &) = delete;
 
-    // const methods
+    // Const methods
     const std::string & id() const { return m_id; }
     const user_ptr & user() const { return m_user; }
     const addr_t & addr() const { return m_con.addr(); }
-    const millis_t & created_at() const { return m_con.stats().time0; }
+    const millis_t & connected_at() const { return m_con.stats().time0; }
     const millis_t & disconnected_at() const { return m_con.stats().time1; }
     const context_ptr & context() const { return m_context; }
+    const status_e & status() const { return m_status; }
     bool is_logged() const { return (!!m_user); }
     bool is_closed() const { return (m_con.is_closed()); }
     int error() const { return m_con.error(); }
     const char * strerror() const;
 
-    // rest of methods
+    // Rest of methods
     void shutdown(int rc);
     void disconnect(int rc);
     void process_requests(std::span<const msgs::Message *> msgs);
@@ -66,12 +71,13 @@ class session_t : public std::enable_shared_from_this<session_t>
     bool m_sync_in_progress = false;                // There is a sync task operation in progress
     std::vector<DetachedBuffer> m_buffered_msgs;    // Messages waiting to be sent
     std::size_t m_buffered_bytes = 0;               // Total size of buffered messages
+    status_e m_status = status_e::INITIALIZING;     // Session status
 
     void send(DetachedBuffer &&buf);
     void send_buffered_msg(DetachedBuffer &&buf);
-    void trace_output_msg(const DetachedBuffer &buf);
     void flush_buffered_msgs();
     bool should_throttle() const;
+    void set_status(status_e status);
 
     void process_request(const msgs::Message *msg);
     void process_login_request(const msgs::LoginRequest *req);

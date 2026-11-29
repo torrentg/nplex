@@ -1,6 +1,6 @@
 // ========================================================
 // Nplex flatbuffers schema - part 3: client-server protocol.
-// Used by: network protocol (login, submit, subscribe, etc.)
+// Used by: network protocol (login, submit, updates, etc.)
 // @see https://github.com/google/flatbuffers
 // > flatc --cpp --filename-suffix "" --filename-ext hpp --cpp-std c++17 --scoped-enums schema3.fbs
 // ========================================================
@@ -27,20 +27,18 @@ enum SubmitCode : byte {
     REJECTED_PERMISSION,
     REJECTED_OLD_REVISION,
     REJECTED_INTEGRITY,
-    REJECTED_ENSURE,
+    REJECTED_DEPENDENCY,
     ERROR_INVALID_REVISION,
     ERROR_DUPLICATE_KEY,
     ERROR_INVALID_KEY,
     INVALID_MESSAGE
 }
 
-enum ExitCode : byte {
+enum SessionStatus : byte {
     CONNECTED,
-    CLOSED_BY_SERVER,
-    CLOSED_BY_USER,
-    COMM_ERROR,
-    CON_LOST,
-    EXCD_LIMITS
+    SYNCHRONIZING,
+    SYNCHRONIZED,
+    DISCONNECTED
 }
 
 // ========================================================
@@ -55,10 +53,9 @@ table Acl
 table Session
 {
     username: string (required);    // User name
-    address: string (required);     // Peer address (IP)
-    code: ExitCode;                 // Exit code (0 means connected)
+    address: string (required);     // Peer address (host:port)
     since: uint64;                  // Connection start (UTC millis since epoch)
-    until: uint64;                  // Disconnection time (0 if still active)
+    status: SessionStatus;          // Session status
 }
 
 // ========================================================
@@ -139,9 +136,9 @@ table SubmitRequest
     crev: uint64;                   // Client current revision (used to grant serialization)
     tx_type: uint32 = 0;            // Transaction type (user-defined value)
     upserts: [KeyValue];            // List of updates and inserts
-    deletes: [string];              // List of deletes
-    ensures: [string];              // List of ensures
-    force: bool = false;            // Force transaction
+    deletes: [string];              // List of deletes (keys to be removed)
+    depends: [string];              // Keys or key glob patterns that must not change
+    force: bool = false;            // Force tx and skips optimistic concurrency checks
 }
 
 table SubmitResponse

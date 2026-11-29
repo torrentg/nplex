@@ -1,5 +1,4 @@
 #include "session.hpp"
-#include "exception.hpp"
 #include "messaging.hpp"
 #include "utils.hpp"
 #include "user.hpp"
@@ -15,6 +14,28 @@ static constexpr std::uint32_t TIMEOUT_NO_USER = 5000;
 static constexpr std::uint32_t MAX_BYTES_IN_SYNC = 50 * 1024 * 1024;
 // Maximum % occupancy in output queue to restart a sync
 static constexpr std::uint32_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
+
+// ==========================================================
+// Internal (static) functions
+// ==========================================================
+
+static void trace_output_msg(const std::string &session_id, const DetachedBuffer &buf)
+{
+    using namespace nplex;
+
+    auto bytes = buf.size();
+
+    if (bytes == 0)
+        return;
+
+    auto msg = fb::GetRoot<msgs::Message>(buf.data());
+    auto type = msg->content_type();
+
+    if (type == msgs::MsgContent::KEEPALIVE_PUSH)
+        LOG_TRACE("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
+    else
+        LOG_DEBUG("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
+}
 
 // ==========================================================
 // session_t methods
@@ -44,6 +65,7 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) :
 void nplex::session_t::release()
 {
     assert(is_closed());
+    set_status(status_e::DISCONNECTED);
     m_context->release_session(this);
 }
 
@@ -93,7 +115,7 @@ void nplex::session_t::send(DetachedBuffer &&buf)
         return;
     }
 
-    trace_output_msg(buf);
+    ::trace_output_msg(m_id, buf);
 
     m_con.send(std::move(buf));
 }
@@ -119,7 +141,7 @@ void nplex::session_t::flush_buffered_msgs()
     // after a limit is exceeded, which could otherwise lead to disconnect.
 
     for (const auto &buf : m_buffered_msgs)
-        trace_output_msg(buf);
+        ::trace_output_msg(m_id, buf);
 
     m_con.send(m_buffered_msgs);
 
@@ -280,7 +302,7 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
         ) 
     );
 
-    m_context->publish(shared_from_this());
+    set_status(status_e::CONNECTED);
 }
 
 void nplex::session_t::process_snapshot_request(const msgs::SnapshotRequest *req)
@@ -394,15 +416,21 @@ void nplex::session_t::process_sessions_request(const msgs::SessionsRequest *req
     std::uint64_t cid = req->cid();
     sessions_response_builder_t builder;
 
-    if (m_user->params.can_monitor)
+    // Case: user is not allowed to monitor sessions
+    if (!m_user->params.can_monitor)
     {
-        for (const auto &session : m_context->sessions())
-            builder.append(session);
+        m_sessions_cid = 0;
+        send_buffered_msg(builder.finish(cid, crev));
+        return;
     }
 
-    send_buffered_msg(builder.finish(cid, crev));
+    // Case: user is allowed to monitor sessions
+    m_sessions_cid = (req->stream() ? cid : 0);
 
-    m_sessions_cid = ((m_user->params.can_monitor && req->stream()) ? cid : 0);
+    for (const auto &session : m_context->sessions())
+        builder.append(session);
+
+    send_buffered_msg(builder.finish(cid, crev));
 }
 
 void nplex::session_t::process_submit_request(const nplex::msgs::SubmitRequest *req)
@@ -440,7 +468,14 @@ void nplex::session_t::do_sync(std::size_t cid)
     if (is_closed() || !m_updates_cid || cid != m_updates_cid)
         return;
 
-    if (m_lrev == m_context->last_persisted_rev() || m_sync_in_progress)
+    if (m_lrev == m_context->last_persisted_rev()) {
+        set_status(status_e::SYNCHRONIZED);
+        return;
+    }
+
+    set_status(status_e::SYNCHRONIZING);
+
+    if (m_sync_in_progress)
         return;
 
     const auto &stats = m_con.stats();
@@ -612,6 +647,9 @@ void nplex::session_t::push_updates(std::span<const update_t> updates, bool sync
     }
 
     flush_buffered_msgs();
+
+    if (m_lrev == m_context->last_persisted_rev())
+        set_status(status_e::SYNCHRONIZED);
 }
 
 void nplex::session_t::push_session(const session_ptr &session)
@@ -628,18 +666,13 @@ void nplex::session_t::push_session(const session_ptr &session)
     );
 }
 
-void nplex::session_t::trace_output_msg(const DetachedBuffer &buf)
+void nplex::session_t::set_status(status_e status)
 {
-    auto bytes = buf.size();
-
-    if (bytes == 0)
+    if (m_status == status)
         return;
 
-    auto msg = fb::GetRoot<msgs::Message>(buf.data());
-    auto type = msg->content_type();
+    m_status = status;
 
-    if (type == nplex::msgs::MsgContent::KEEPALIVE_PUSH)
-        LOG_TRACE("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), m_id, bytes_to_string(bytes));
-    else
-        LOG_DEBUG("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), m_id, bytes_to_string(bytes));
+    if (m_status != status_e::INITIALIZING)
+        m_context->publish_session(shared_from_this());
 }
