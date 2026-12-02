@@ -260,26 +260,29 @@ enum class SessionStatus : int8_t {
   CONNECTED = 0,
   SYNCHRONIZING = 1,
   SYNCHRONIZED = 2,
-  DISCONNECTED = 3,
+  RESYNCHRONIZING = 3,
+  DISCONNECTED = 4,
   MIN = CONNECTED,
   MAX = DISCONNECTED
 };
 
-inline const SessionStatus (&EnumValuesSessionStatus())[4] {
+inline const SessionStatus (&EnumValuesSessionStatus())[5] {
   static const SessionStatus values[] = {
     SessionStatus::CONNECTED,
     SessionStatus::SYNCHRONIZING,
     SessionStatus::SYNCHRONIZED,
+    SessionStatus::RESYNCHRONIZING,
     SessionStatus::DISCONNECTED
   };
   return values;
 }
 
 inline const char * const *EnumNamesSessionStatus() {
-  static const char * const names[5] = {
+  static const char * const names[6] = {
     "CONNECTED",
     "SYNCHRONIZING",
     "SYNCHRONIZED",
+    "RESYNCHRONIZING",
     "DISCONNECTED",
     nullptr
   };

@@ -284,7 +284,7 @@ void nplex::context_t::append_session(uv_stream_t *stream)
     // If max_sessions exceeded, disconnect the newly accepted connection immediately
     if (m_sessions.size() > m_params.max_sessions) {
         LOG_WARN("Incomming connection rejected (max {} clients reached)", m_params.max_sessions);
-        session->disconnect(ERR_EXCD_LIMITS);
+        session->disconnect(ERR_MAX_CONN);
     }
 }
 

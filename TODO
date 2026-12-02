@@ -34,3 +34,22 @@
   - snapshot files
   - startup
   - login-msg
+* Add hash to update_t, considering previous update hash
+  - To ensure integrity and detect tampering of updates
+  - Allow multiple algos (e.g., NONE, SHA-256, SHA-512, BLAKE3, etc)
+  - Configurable in ini file
+  - Hashed info
+    * [prev_hash | rev | user | timestamp | type | 'U' | key1 | val1 | 'key2 | ... | 'D' | keyN | ... | valN]
+    * Keys sorted by lexicographical order
+    * Keys and values includes ending '\0'
+  - Hash computed for every update entry
+  - Snapshot hash is the hash of the last update entry in the snapshot
+  - Hash verified on
+    * At main store load and update (no filtered stores)
+    * At journal catalog creation
+    * At snapshot catalog creation
+* Configuration review
+  - output_queue_max_bytes = 0 means one-by-one
+  - review bytes type (uint34_t -> size_t)
+* read_updates_task_t
+  - Add max_time to limit the duration of the task

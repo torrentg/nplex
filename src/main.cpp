@@ -256,7 +256,7 @@ static config_t init_config(const args_t &args)
             config.storage.fsync = args.fsync_on.value();
     }
     catch (const std::exception &e) {
-        throw std::runtime_error(std::string("Error accessing ") + CONFIG_FILENAME + ": " + e.what());
+        throw std::runtime_error(std::string("Error reading ") + CONFIG_FILENAME + ": " + e.what());
     }
 
     return config;

@@ -38,6 +38,7 @@ enum SessionStatus : byte {
     CONNECTED,
     SYNCHRONIZING,
     SYNCHRONIZED,
+    RESYNCHRONIZING,
     DISCONNECTED
 }
 

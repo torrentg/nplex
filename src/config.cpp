@@ -39,8 +39,9 @@ static constexpr const char *USER_CAN_MONITOR                           = "can-m
 static constexpr const char *USER_MAX_CONNECTIONS                       = "max-connections";
 static constexpr const char *USER_KEEPALIVE_MILLIS                      = "keepalive-millis";
 static constexpr const char *USER_TIMEOUT_FACTOR                        = "timeout-factor";
-static constexpr const char *USER_MAX_UNACK_MSG                         = "max-unack-msg";
-static constexpr const char *USER_MAX_UNACK_BYTES                       = "max-unack-bytes";
+static constexpr const char *USER_OUTPUT_QUEUE_MAX_BYTES                = "output-queue-max-bytes";
+static constexpr const char *USER_OUTPUT_QUEUE_MAX_MILLIS               = "output-queue-max-millis";
+static constexpr const char *USER_LAG_POLICY                            = "lag-policy";
 static constexpr const char *USER_ACL                                   = "acl";
 
 // Defaults
@@ -68,12 +69,30 @@ static constexpr bool          DEFAULT_USER_CAN_MONITOR                 = false;
 static constexpr std::uint32_t DEFAULT_USER_MAX_CONNECTIONS             = 5;
 static constexpr std::uint32_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
 static constexpr float         DEFAULT_USER_TIMEOUT_FACTOR              = 3.0;
-static constexpr std::uint32_t DEFAULT_USER_MAX_UNACK_MSG               = 1000;
-static constexpr std::uint32_t DEFAULT_USER_MAX_UNACK_BYTES             = 100 * 1024 * 1024;
+static constexpr std::uint32_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES      = 50 * 1024 * 1024;
+static constexpr std::uint32_t DEFAULT_USER_OUTPUT_QUEUE_MAX_MILLIS     = 30000;
+static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
+
+// Output queue policies
+static constexpr std::string   LAG_POLICY_RESYNC                        = "resync";
+static constexpr std::string   LAG_POLICY_DISCONNECT                    = "disconnect";
 
 // ==========================================================
 // Internal (static) functions
 // ==========================================================
+
+static std::string to_str(nplex::lag_policy_e policy)
+{
+    switch (policy) {
+        case nplex::lag_policy_e::RESYNC:
+            return LAG_POLICY_RESYNC;
+        case nplex::lag_policy_e::DISCONNECT:
+            return LAG_POLICY_DISCONNECT;
+        default:
+            assert(false);
+            return LAG_POLICY_DISCONNECT;
+    }
+}
 
 static bool parse_bool(const std::string_view &str)
 {
@@ -83,59 +102,68 @@ static bool parse_bool(const std::string_view &str)
     if (str == "false")
         return false;
 
-    throw nplex::nplex_exception("Invalid bool ({})", str);
+    throw nplex::nplex_exception("invalid bool value ({})", str);
 }
 
-static float parse_float(const std::string_view &str)
+template<typename T = float>
+static T parse_float(const std::string_view &str)
 {
+    static_assert(std::is_floating_point_v<T>);
+    
     if (str.empty() || !isdigit(str[0]))
-        throw nplex::nplex_exception("Invalid float value ({})", str);
+        throw nplex::nplex_exception("invalid float value ({})", str);
 
-    float num = 0;
+    T num = 0;
 
-    auto [ptr, ec] = std::from_chars(str.begin(), str.end(), num);
+    auto [ptr, ec] = std::from_chars(str.begin(), str.end(), num, std::chars_format::fixed);
 
     if (ec != std::errc())
-        throw nplex::nplex_exception("Invalid float value ({})", str);
+        throw nplex::nplex_exception("invalid float value ({})", str);
 
     while (ptr != str.end() && isspace(*ptr)) ptr++;
 
     if (ptr != str.end())
-        throw nplex::nplex_exception("Invalid float value ({})", str);
+        throw nplex::nplex_exception("invalid float value ({})", str);
 
     return num;
 }
 
-static std::uint32_t parse_uint32(const std::string_view &str)
+template<typename T = std::uint32_t>
+static T parse_uint(const std::string_view &str)
 {
-    if (str.empty() || !isdigit(str[0]))
-        throw nplex::nplex_exception("Invalid number ({})", str);
+    static_assert(std::is_unsigned_v<T>);
 
-    std::uint32_t num = 0;
+    if (str.empty() || !isdigit(str[0]))
+        throw nplex::nplex_exception("invalid uint value ({})", str);
+
+    T num = 0;
 
     auto [ptr, ec] = std::from_chars(str.begin(), str.end(), num);
 
     if (ec != std::errc())
-        throw nplex::nplex_exception("Invalid number ({})", str);
+        throw nplex::nplex_exception("invalid uint value ({})", str);
 
     while (ptr != str.end() && isspace(*ptr)) ptr++;
 
     if (ptr != str.end())
-        throw nplex::nplex_exception("Invalid number ({})", str);
+        throw nplex::nplex_exception("invalid uint value ({})", str);
 
     return num;
 }
 
-static std::uint32_t parse_bytes(const std::string_view &str)
+template<typename T = std::uint32_t>
+static T parse_bytes(const std::string_view &str)
 {
+    static_assert(std::is_integral_v<T>);
+
     if (str.empty() || !isdigit(str[0]))
-        throw nplex::nplex_exception("Invalid bytes ({})", str);
+        throw nplex::nplex_exception("invalid bytes value({})", str);
 
     double num = 0;
 
     auto [ptr, ec] = std::from_chars(str.begin(), str.end(), num);
     if (ec != std::errc())
-        throw nplex::nplex_exception("Invalid bytes ({})", str);
+        throw nplex::nplex_exception("invalid bytes value ({})", str);
 
     if (ptr != str.end() && isspace(*ptr)) ptr++;
     std::string_view unit{ptr};
@@ -149,18 +177,27 @@ static std::uint32_t parse_bytes(const std::string_view &str)
     else if (unit == "GB")
         num *= 1024 * 1024 * 1024;
     else
-        throw nplex::nplex_exception("Invalid bytes ({})", str);
+        throw nplex::nplex_exception("invalid bytes value ({})", str);
 
-    if (num > std::numeric_limits<std::uint32_t>::max())
-        throw nplex::nplex_exception("Bytes value out of range ({})", str);
+    if (num > static_cast<double>(std::numeric_limits<T>::max()))
+        throw nplex::nplex_exception("bytes value out of range ({})", str);
 
-    return static_cast<std::uint32_t>(num);
+    return static_cast<T>(num);
+}
+
+static nplex::lag_policy_e parse_lag_policy(const std::string_view &str)
+{
+    if (str == LAG_POLICY_RESYNC)
+        return nplex::lag_policy_e::RESYNC;
+    if (str == LAG_POLICY_DISCONNECT)
+        return nplex::lag_policy_e::DISCONNECT;
+    throw nplex::nplex_exception("invalid lag policy ({})", str);
 }
 
 static nplex::acl_t parse_acl(const std::string_view &str)
 {
     if (str.size() < 6 || str[4] != ':')
-        throw nplex::nplex_exception("Invalid acl ({})", str);
+        throw nplex::nplex_exception("invalid acl ({})", str);
 
     auto mode = nplex::parse_crud(str.substr(0, 4));
     std::string pattern{str.substr(5)};
@@ -175,64 +212,39 @@ static void parse_section_main(nplex::config_t *cfg, const char *name, const cha
     } else if (strcmp(name, LOG_LEVEL) == 0) {
         cfg->log_level = nplex::parse_log_level(value);
     } else if (strcmp(name, MAX_SESSIONS) == 0) {
-        cfg->context.max_sessions = parse_uint32(value);
+        cfg->context.max_sessions = parse_uint(value);
     } else if (strcmp(name, FSYNC) == 0) {
         cfg->storage.fsync = parse_bool(value);
     } else if (strcmp(name, MSG_MAX_BYTES) == 0) {
         cfg->context.msg_max_bytes = parse_bytes(value);
     } else if (strcmp(name, WRITE_QUEUE_MAX_ENTRIES) == 0) {
-        cfg->storage.queue_max_entries = parse_uint32(value);
+        cfg->storage.queue_max_entries = parse_uint(value);
     } else if (strcmp(name, WRITE_QUEUE_MAX_BYTES) == 0) {
         cfg->storage.queue_max_bytes = parse_bytes(value);
     } else if (strcmp(name, WRITE_FLUSH_MAX_ENTRIES) == 0) {
-        cfg->storage.flush_max_entries = parse_uint32(value);
+        cfg->storage.flush_max_entries = parse_uint(value);
     } else if (strcmp(name, WRITE_FLUSH_MAX_BYTES) == 0) {
         cfg->storage.flush_max_bytes = parse_bytes(value);
     } else if (strcmp(name, JOURNAL_MAX_ENTRIES) == 0) {
-        cfg->storage.journal_max_entries = parse_uint32(value);
+        cfg->storage.journal_max_entries = parse_uint(value);
     } else if (strcmp(name, JOURNAL_MAX_BYTES) == 0) {
         cfg->storage.journal_max_bytes = parse_bytes(value);
     } else if (strcmp(name, SNAPSHOT_MAX_ENTRIES) == 0) {
-        cfg->context.snapshot_max_entries = parse_uint32(value);
+        cfg->context.snapshot_max_entries = parse_uint(value);
     } else if (strcmp(name, SNAPSHOT_MAX_BYTES) == 0) {
         cfg->context.snapshot_max_bytes = parse_bytes(value);
     } else if (strcmp(name, TOMBSTONE_MAX_ENTRIES) == 0) {
-        cfg->store.tombstone_max_entries = parse_uint32(value);
+        cfg->store.tombstone_max_entries = parse_uint(value);
     } else if (strcmp(name, TOMBSTONE_MAX_AGE) == 0) {
-        cfg->store.tombstone_max_age = parse_uint32(value);
+        cfg->store.tombstone_max_age = parse_uint(value);
     } else if (strcmp(name, TOMBSTONE_MIN_AGE) == 0) {
-        cfg->store.tombstone_min_age = parse_uint32(value);
+        cfg->store.tombstone_min_age = parse_uint(value);
     } else if (strcmp(name, CACHE_MAX_ENTRIES) == 0) {
-        cfg->context.cache_max_entries = parse_uint32(value);
+        cfg->context.cache_max_entries = parse_uint(value);
     } else if (strcmp(name, CACHE_MAX_BYTES) == 0) {
         cfg->context.cache_max_bytes = parse_bytes(value);
     } else {
-        throw nplex::nplex_exception("Unrecognized entry ({})", name);
-    }
-}
-
-static void parse_section_default_user(nplex::user_t &user, const char *name, const char *value)
-{
-    if (strcmp(name, USER_ACTIVE) == 0) {
-        user.params.active = parse_bool(value);
-    } else if (strcmp(name, USER_CAN_FORCE) == 0) {
-        user.params.can_force = parse_bool(value);
-    } else if (strcmp(name, USER_CAN_MONITOR) == 0) {
-        user.params.can_monitor = parse_bool(value);
-    } else if (strcmp(name, USER_MAX_CONNECTIONS) == 0) {
-        user.params.max_connections = parse_uint32(value);
-    } else if (strcmp(name, USER_KEEPALIVE_MILLIS) == 0) {
-        user.params.connection.keepalive_millis = parse_uint32(value);
-    } else if (strcmp(name, USER_MAX_UNACK_MSG) == 0) {
-        user.params.connection.max_unack_msgs = parse_uint32(value);
-    } else if (strcmp(name, USER_MAX_UNACK_BYTES) == 0) {
-        user.params.connection.max_unack_bytes = parse_bytes(value);
-    } else if (strcmp(name, USER_TIMEOUT_FACTOR) == 0) {
-        user.params.connection.timeout_factor = parse_float(value);
-        if (user.params.connection.timeout_factor != 0.0f && user.params.connection.timeout_factor <= 1.0f)
-        throw nplex::nplex_exception("Invalid timeout factor ({})", value);
-    } else {
-        throw nplex::nplex_exception("Unrecognized entry ({})", name);
+        throw nplex::nplex_exception("unrecognized entry '{}'", name);
     }
 }
 
@@ -247,21 +259,23 @@ static void parse_section_user(nplex::user_t &user, const char *name, const char
     } else if (strcmp(name, USER_CAN_MONITOR) == 0) {
         user.params.can_monitor = parse_bool(value);
     } else if (strcmp(name, USER_MAX_CONNECTIONS) == 0) {
-        user.params.max_connections = parse_uint32(value);
+        user.params.max_connections = parse_uint(value);
     } else if (strcmp(name, USER_KEEPALIVE_MILLIS) == 0) {
-        user.params.connection.keepalive_millis = parse_uint32(value);
-    } else if (strcmp(name, USER_MAX_UNACK_MSG) == 0) {
-        user.params.connection.max_unack_msgs = parse_uint32(value);
-    } else if (strcmp(name, USER_MAX_UNACK_BYTES) == 0) {
-        user.params.connection.max_unack_bytes = parse_bytes(value);
+        user.params.connection.keepalive_millis = parse_uint(value);
+    } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_BYTES) == 0) {
+        user.params.connection.output_queue_max_bytes = parse_bytes<std::size_t>(value);
+    } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_MILLIS) == 0) {
+        user.params.connection.output_queue_max_millis = parse_uint(value);
+    } else if (strcmp(name, USER_LAG_POLICY) == 0) {
+        user.params.connection.lag_policy = parse_lag_policy(value);
     } else if (strcmp(name, USER_TIMEOUT_FACTOR) == 0) {
         user.params.connection.timeout_factor = parse_float(value);
         if (user.params.connection.timeout_factor != 0.0f && user.params.connection.timeout_factor <= 1.0f)
-            throw nplex::nplex_exception("Invalid timeout factor ({})", value);
+            throw nplex::nplex_exception("invalid timeout factor ({})", value);
     } else if (strcmp(name, USER_ACL) == 0) {
         user.permissions.push_back(parse_acl(value));
     } else {
-        throw nplex::nplex_exception("Unrecognized entry ({})", name);
+        throw nplex::nplex_exception("unrecognized entry '{}'", name);
     }
 }
 
@@ -269,17 +283,24 @@ static int cb_inih_inner(void *obj, const char *section, const char *name, const
 {
     auto cfg = static_cast<nplex::config_t *>(obj);
 
+    // Case for global section (empty section name)
     if (strcmp(section, "") == 0) {
         parse_section_main(cfg, name, value);
         return true;
     }
 
-    if (strcmp(section, SECTION_USER_DEFAULTS) == 0) {
-        parse_section_default_user(cfg->default_user, name, value);
+    // Case for 'default user' section
+    if (strcmp(section, SECTION_USER_DEFAULTS) == 0)
+    {
+        if (strcmp(name, USER_PASSWORD) == 0 || strcmp(name, USER_ACL) == 0)
+            throw nplex::nplex_exception("unrecognized entry '{}'", name);
+
+        parse_section_user(cfg->default_user, name, value);
+
         return true;
     }
 
-    // other sections are treated as user sections
+    // Other sections are treated as user sections
     auto it = std::find_if(cfg->users.begin(), cfg->users.end(), [section](const nplex::user_t &usr) {
         return (usr.name == section);
     });
@@ -301,7 +322,7 @@ static int cb_inih(void *obj, const char *section, const char *name, const char 
         return cb_inih_inner(obj, section, name, value);
     }
     catch (std::exception &e) {
-        throw nplex::nplex_exception("{} in {} section", e.what(), (*section ? section : "global"));
+        throw nplex::nplex_exception("{} in section '{}'", e.what(), (*section ? section : "global"));
     }
 }
 
@@ -343,9 +364,10 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.default_user.params.can_monitor = DEFAULT_USER_CAN_MONITOR;
     cfg.default_user.params.max_connections = DEFAULT_USER_MAX_CONNECTIONS;
     cfg.default_user.params.connection.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
-    cfg.default_user.params.connection.max_unack_msgs = DEFAULT_USER_MAX_UNACK_MSG;
-    cfg.default_user.params.connection.max_unack_bytes = DEFAULT_USER_MAX_UNACK_BYTES;
     cfg.default_user.params.connection.timeout_factor = DEFAULT_USER_TIMEOUT_FACTOR;
+    cfg.default_user.params.connection.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
+    cfg.default_user.params.connection.output_queue_max_millis = DEFAULT_USER_OUTPUT_QUEUE_MAX_MILLIS;
+    cfg.default_user.params.connection.lag_policy = DEFAULT_USER_LAG_POLICY;
 
     // Sanity: ensure tombstone_min_age does not exceed tombstone_max_age when both are set.
     if (cfg.store.tombstone_max_age > 0 && cfg.store.tombstone_min_age > cfg.store.tombstone_max_age)
@@ -379,8 +401,9 @@ static void normalize(nplex::config_t &cfg)
 
         auto &con = user.params.connection;
 
-        normalize_unlimited(con.max_unack_msgs);
-        normalize_unlimited(con.max_unack_bytes);
+        normalize_unlimited(con.output_queue_max_bytes);
+        normalize_unlimited(con.output_queue_max_millis);
+        normalize_unlimited(con.input_queue_max_bytes);
     }
 }
 
@@ -448,8 +471,9 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << USER_MAX_CONNECTIONS << " = " << default_user.params.max_connections << std::endl;
     ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.connection.keepalive_millis << std::endl;
     ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", default_user.params.connection.timeout_factor) << std::endl;
-    ofs << USER_MAX_UNACK_MSG << " = " << default_user.params.connection.max_unack_msgs << std::endl;
-    ofs << USER_MAX_UNACK_BYTES << " = " << bytes_to_string(default_user.params.connection.max_unack_bytes) << std::endl;
+    ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.output_queue_max_bytes) << std::endl;
+    ofs << USER_OUTPUT_QUEUE_MAX_MILLIS << " = " << default_user.params.connection.output_queue_max_millis << std::endl;
+    ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.connection.lag_policy) << std::endl;
     ofs << std::endl;
 
     for (const auto &user : users)
@@ -471,10 +495,12 @@ void nplex::config_t::save(const fs::path &filepath) const
             ofs << USER_KEEPALIVE_MILLIS << " = " << user.params.connection.keepalive_millis << std::endl;
         if (user.params.connection.timeout_factor != default_user.params.connection.timeout_factor)
             ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", user.params.connection.timeout_factor) << std::endl;
-        if (user.params.connection.max_unack_msgs != default_user.params.connection.max_unack_msgs)
-            ofs << USER_MAX_UNACK_MSG << " = " << user.params.connection.max_unack_msgs << std::endl;
-        if (user.params.connection.max_unack_bytes != default_user.params.connection.max_unack_bytes)
-            ofs << USER_MAX_UNACK_BYTES << " = " << bytes_to_string(user.params.connection.max_unack_bytes) << std::endl;
+        if (user.params.connection.output_queue_max_bytes != default_user.params.connection.output_queue_max_bytes)
+            ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.output_queue_max_bytes) << std::endl;
+        if (user.params.connection.output_queue_max_millis != default_user.params.connection.output_queue_max_millis)
+            ofs << USER_OUTPUT_QUEUE_MAX_MILLIS << " = " << user.params.connection.output_queue_max_millis << std::endl;
+        if (user.params.connection.lag_policy != default_user.params.connection.lag_policy)
+            ofs << USER_LAG_POLICY << " = " << to_str(user.params.connection.lag_policy) << std::endl;
 
         for (const auto &acl : user.permissions)
             if (!acl.pattern.empty())

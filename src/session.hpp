@@ -27,6 +27,7 @@ class session_t : public std::enable_shared_from_this<session_t>
         CONNECTED,
         SYNCHRONIZING,
         SYNCHRONIZED,
+        RESYNCHRONIZING,
         DISCONNECTED
     };
 
@@ -53,7 +54,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     void shutdown(int rc);
     void disconnect(int rc);
     void process_requests(std::span<const msgs::Message *> msgs);
-    void process_delivery(const msgs::Message *msg);
+    void process_delivered_msg(const msgs::Message *msg);
     void push_updates(std::span<const update_t> updates, bool syncing = false);
     void push_session(const std::shared_ptr<session_t> &session);
     void send_keepalive();
@@ -68,7 +69,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     rev_t m_lrev = 0;                               // Last revision sent (maybe unacked or not sent because no data)
     std::size_t m_updates_cid = 0;                  // Updates correlation id (0 means no push)
     std::size_t m_sessions_cid = 0;                 // Sessions correlation id (0 means no push)
-    bool m_sync_in_progress = false;                // There is a sync task operation in progress
+    bool m_sync_task_in_progress = false;           // There is a sync task operation in progress
     std::vector<DetachedBuffer> m_buffered_msgs;    // Messages waiting to be sent
     std::size_t m_buffered_bytes = 0;               // Total size of buffered messages
     status_e m_status = status_e::INITIALIZING;     // Session status
@@ -76,7 +77,6 @@ class session_t : public std::enable_shared_from_this<session_t>
     void send(DetachedBuffer &&buf);
     void send_buffered_msg(DetachedBuffer &&buf);
     void flush_buffered_msgs();
-    bool should_throttle() const;
     void set_status(status_e status);
 
     void process_request(const msgs::Message *msg);

@@ -12,8 +12,6 @@ namespace flatbuffers {
     class DetachedBuffer;
 }
 
-using millis_t = std::chrono::milliseconds;
-
 namespace nplex {
 
 // Forward declarations
@@ -63,8 +61,8 @@ struct connection_s
     connection_s(const connection_s &) = delete;
     connection_s & operator=(const connection_s &) = delete;
 
-    bool is_blocked() const;
     bool is_closed() const;
+    std::size_t write_queue_bytes() const;
 
     void shutdown(int rc);
     void disconnect(int rc);
@@ -94,7 +92,7 @@ struct connection_s
  * 
  * Callbacks to the session:
  * - session()->process_requests()
- * - session()->process_delivery()
+ * - session()->process_delivered_msg()
  * - session()->send_keepalive()
  * - session()->release()
  */
@@ -168,11 +166,11 @@ class connection_t : private connection_s
     void disable_connection_lost();
 
     /**
-     * Check if the connection output queue is blocked.
+     * Get the current write queue size in bytes.
      * 
-     * @return true if blocked, false otherwise.
+     * @return The number of bytes in the write queue.
      */
-    using connection_s::is_blocked;
+    using connection_s::write_queue_bytes;
 
     /**
      * Check if the connection is closed.

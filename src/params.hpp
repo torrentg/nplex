@@ -5,6 +5,12 @@
 
 namespace nplex {
 
+enum class lag_policy_e : std::uint8_t
+{
+    RESYNC,
+    DISCONNECT
+};
+
 struct context_params_t
 {
     addr_t addr;                                    // IP address to listen on.
@@ -18,10 +24,12 @@ struct context_params_t
 
 struct connection_params_t
 {
-    std::uint32_t max_unack_msgs = 0;               // Maximum number of unack msgs (0 = unlimited).
-    std::uint32_t max_unack_bytes = 0;              // Maximum number of unack bytes (0 = unlimited).
     std::uint32_t keepalive_millis = 0;             // Delay between keepalive messages (0 = disabled).
     float timeout_factor = 3.0f;                    // Timeout factor (> 1.0).
+    std::size_t input_queue_max_bytes = 0;          // Maximum bytes in the input queue (0 = unlimited).
+    std::size_t output_queue_max_bytes = 0;         // Maximum bytes in the output queue (0 = unlimited).
+    std::uint32_t output_queue_max_millis = 0;      // Maximum time in milliseconds in the output queue (0 = unlimited).
+    lag_policy_e lag_policy = lag_policy_e::RESYNC; // Output queue policy.
 };
 
 struct user_params_t

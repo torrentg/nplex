@@ -7,10 +7,6 @@
 #include <cassert>
 #include <arpa/inet.h>
 
-// OOM protection against corrupted messages and DoS attacks
-static constexpr std::size_t MAX_RCV_MSG_BYTES = 100 * 1024 * 1024; // 100 MiB
-static constexpr std::size_t MAX_RCV_MSG_BYTES_NO_USER = 10 * 1024; // 10 KiB
-
 // ==========================================================
 // Internal (static) functions
 // ==========================================================
@@ -100,12 +96,15 @@ static void cb_tcp_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
 
     obj->m_input_msg.append(buf->base, static_cast<std::size_t>(nread));
 
+    if (obj->m_input_msg.size() > obj->m_params.input_queue_max_bytes) {
+        obj->disconnect(ERR_INPUT_OVERFLOW);
+        return;
+    }
+
     while (true)
     {
         std::size_t consumed = 0;
         const auto bytes_available = obj->m_input_msg.size();
-        const bool has_user = (obj->session()->user() != nullptr);
-        const std::size_t max_len = (has_user ? MAX_RCV_MSG_BYTES : MAX_RCV_MSG_BYTES_NO_USER);
 
         obj->m_input_batch.clear();
 
@@ -114,11 +113,6 @@ static void cb_tcp_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
             const char *ptr = obj->m_input_msg.data() + consumed;
             std::uint32_t content_len = ntohl_ptr(ptr);
             std::size_t frame_len = content_len + 2 * sizeof(std::uint32_t);
-
-            if (content_len > max_len) {
-                obj->disconnect(ERR_MSG_SIZE);
-                return;
-            }
 
             if ((bytes_available - consumed) < frame_len)
                 break;
@@ -134,9 +128,6 @@ static void cb_tcp_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
             obj->m_stats.recv_bytes += frame_len;
             obj->m_input_batch.push_back(msg);
             consumed += frame_len;
-
-            if (!has_user)
-                break;
 
             if (obj->m_input_batch.size() >= outgoing_network_frames_t::max_num_msgs())
                 break;
@@ -180,7 +171,7 @@ static void cb_tcp_write(uv_write_t *req, int status)
 
     for (size_t i = 0; i < chunk->get_num_msgs(); ++i) {
         auto ptr = fb::GetRoot<nplex::msgs::Message>(chunk->get_msg(i));
-        obj->session()->process_delivery(ptr);
+        obj->session()->process_delivered_msg(ptr);
     }
 }
 
@@ -243,16 +234,16 @@ nplex::connection_s::connection_s(session_t *session, uv_stream_t *stream)
 
     m_tcp.data = session;
 
-    if ((rc = uv_accept(stream, get_stream(&m_tcp))) != 0)
+    if ((rc = uv_accept(stream, ::get_stream(&m_tcp))) != 0)
         goto CTOR_ERR;
 
     if ((rc = uv_tcp_nodelay(&m_tcp, 1)) != 0) // disable nagle
         goto CTOR_ERR;
 
-    if ((rc = uv_read_start(get_stream(&m_tcp), ::cb_tcp_alloc, ::cb_tcp_read)) != 0)
+    if ((rc = uv_read_start(::get_stream(&m_tcp), ::cb_tcp_alloc, ::cb_tcp_read)) != 0)
         goto CTOR_ERR;
 
-    if ((rc = get_peeraddr(&m_tcp, addr_str, sizeof(addr_str))) != 0)
+    if ((rc = ::get_peeraddr(&m_tcp, addr_str, sizeof(addr_str))) != 0)
         goto CTOR_ERR;
 
     m_addr = addr_t(addr_str);
@@ -263,7 +254,7 @@ nplex::connection_s::connection_s(session_t *session, uv_stream_t *stream)
 
 CTOR_ERR:
     m_error = rc;
-    uv_close(get_handle(this), ::cb_close_connection);
+    uv_close(::get_handle(this), ::cb_close_connection);
 }
 
 nplex::connection_s::~connection_s()
@@ -280,18 +271,18 @@ void nplex::connection_s::disconnect(int rc)
 
     m_stats.time1 = now();
 
-    if (m_timer_disconnect && !uv_is_closing(get_handle(m_timer_disconnect))) {
+    if (m_timer_disconnect && !uv_is_closing(::get_handle(m_timer_disconnect))) {
         uv_timer_stop(m_timer_disconnect);
-        uv_close(get_handle(m_timer_disconnect), ::cb_close_timer);
+        uv_close(::get_handle(m_timer_disconnect), ::cb_close_timer);
     }
 
-    if (m_timer_keepalive && !uv_is_closing(get_handle(m_timer_keepalive))) {
+    if (m_timer_keepalive && !uv_is_closing(::get_handle(m_timer_keepalive))) {
         uv_timer_stop(m_timer_keepalive);
-        uv_close(get_handle(m_timer_keepalive), ::cb_close_timer);
+        uv_close(::get_handle(m_timer_keepalive), ::cb_close_timer);
     }
 
-    if (!uv_is_closing(get_handle(&m_tcp)))
-        uv_close(get_handle(&m_tcp), ::cb_close_connection);
+    if (!uv_is_closing(::get_handle(&m_tcp)))
+        uv_close(::get_handle(&m_tcp), ::cb_close_connection);
 
     m_timer_disconnect = nullptr;
     m_timer_keepalive = nullptr;
@@ -302,15 +293,15 @@ void nplex::connection_s::shutdown(int rc)
     if (!m_error)
         m_error = rc;
 
-    if (uv_is_closing(get_handle(&m_tcp)))
+    if (uv_is_closing(::get_handle(&m_tcp)))
         return;
 
-    uv_read_stop(get_stream(&m_tcp));
+    uv_read_stop(::get_stream(&m_tcp));
 
     auto req = new uv_shutdown_t{};
     req->data = this;
 
-    int uvrc = uv_shutdown(req, get_stream(&m_tcp), ::cb_tcp_shutdown);
+    int uvrc = uv_shutdown(req, ::get_stream(&m_tcp), ::cb_tcp_shutdown);
     if (uvrc != 0) {
         delete req;
         if (uvrc == UV_EALREADY)
@@ -319,23 +310,9 @@ void nplex::connection_s::shutdown(int rc)
     }
 }
 
-bool nplex::connection_s::is_blocked() const
-{
-    if (m_stats.unack_msgs == 0) // always there is room for the first message
-        return false;
-
-    if (m_stats.unack_msgs >= m_params.max_unack_msgs)
-        return true;
-
-    if (m_stats.unack_bytes >= m_params.max_unack_bytes)
-        return true;
-
-    return false;
-}
-
 bool nplex::connection_s::is_closed() const
 {
-    return uv_is_closing(get_handle(&m_tcp));
+    return uv_is_closing(::get_handle(&m_tcp));
 }
 
 void nplex::connection_s::set_timer(uv_timer_t *&timer, std::uint32_t millis, uv_timer_cb timer_cb)
@@ -362,7 +339,7 @@ void nplex::connection_s::set_timer(uv_timer_t *&timer, std::uint32_t millis, uv
     uv_timer_stop(timer);
 
     if (millis == 0) {
-        uv_close(get_handle(timer), ::cb_close_timer);
+        uv_close(::get_handle(timer), ::cb_close_timer);
         timer = nullptr;
         return;
     }
@@ -386,7 +363,7 @@ void nplex::connection_s::send(std::span<DetachedBuffer> msgs)
     auto req = chunk->get_req();
     req->data = chunk;
 
-    if ((rc = uv_write(req, get_stream(&m_tcp), chunk->get_bufs_ptr(), chunk->get_bufs_len(), ::cb_tcp_write)) != 0) {
+    if ((rc = uv_write(req, ::get_stream(&m_tcp), chunk->get_bufs_ptr(), chunk->get_bufs_len(), ::cb_tcp_write)) != 0) {
         outgoing_network_frames_t::destroy(chunk);
         disconnect(rc);
         return;
@@ -395,7 +372,7 @@ void nplex::connection_s::send(std::span<DetachedBuffer> msgs)
     m_stats.unack_msgs += chunk->get_num_msgs();
     m_stats.unack_bytes += chunk->get_total_length();
 
-    if (m_timer_keepalive && uv_is_active(get_handle(m_timer_keepalive)))
+    if (m_timer_keepalive && uv_is_active(::get_handle(m_timer_keepalive)))
         uv_timer_again(m_timer_keepalive);
 }
 
@@ -409,10 +386,15 @@ void nplex::connection_s::send_keepalive()
 
 void nplex::connection_s::report_peer_activity()
 {
-    auto handle = get_handle(m_timer_disconnect);
+    auto handle = ::get_handle(m_timer_disconnect);
 
     if (handle && uv_is_active(handle) && !uv_is_closing(handle) && uv_timer_get_repeat(m_timer_disconnect))
         uv_timer_again(m_timer_disconnect);
+}
+
+std::size_t nplex::connection_s::write_queue_bytes() const
+{
+    return uv_stream_get_write_queue_size(::get_stream(&m_tcp));
 }
 
 // ==========================================================
@@ -421,10 +403,7 @@ void nplex::connection_s::report_peer_activity()
 
 void nplex::connection_t::config(const connection_params_t &params)
 {
-    assert(params.max_unack_msgs > 0);
-    assert(params.max_unack_bytes > 0);
     assert(params.timeout_factor >= 1.0f);
-
     m_params = params;
 }
 

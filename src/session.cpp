@@ -9,9 +9,9 @@
 #include <cassert>
 
 // Maximum time (in millis) for a not logged user
-static constexpr std::uint32_t TIMEOUT_NO_USER = 5000;
-// Maximum number of bytes in a sync batch
-static constexpr std::uint32_t MAX_BYTES_IN_SYNC = 50 * 1024 * 1024;
+static constexpr std::uint32_t NO_USER_TIMEOUT = 5000;
+// Maximum number of incomming bytes for a not logged user
+static constexpr std::size_t NO_USER_INPUT_MAX_BYTES = 3 * 1024;
 // Maximum % occupancy in output queue to restart a sync
 static constexpr std::uint32_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
 
@@ -52,10 +52,9 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) :
     m_id = m_con.addr().str();
 
     connection_params_t default_params = {
-        .max_unack_msgs = 3,
-        .max_unack_bytes = (3 * 1024),
-        .keepalive_millis = TIMEOUT_NO_USER,
-        .timeout_factor = 1.0f
+        .keepalive_millis = NO_USER_TIMEOUT,
+        .timeout_factor = 1.0f,
+        .input_queue_max_bytes = NO_USER_INPUT_MAX_BYTES
     };
 
     m_con.config(default_params);
@@ -87,33 +86,12 @@ void nplex::session_t::shutdown(int rc)
     m_con.shutdown(rc);
 }
 
-bool nplex::session_t::should_throttle() const
-{
-    const auto &stats = m_con.stats();
-    const auto &params = m_con.params();
-
-    if (params.max_unack_bytes && stats.unack_bytes + m_buffered_bytes >= params.max_unack_bytes)
-        return true;
-
-    if (params.max_unack_msgs && stats.unack_msgs + m_buffered_msgs.size() >= params.max_unack_msgs)
-        return true;
-
-    return false;
-}
-
 void nplex::session_t::send(DetachedBuffer &&buf)
 {
     if (is_closed())
         return;
 
     flush_buffered_msgs();
-
-    if (m_con.is_blocked())
-    {
-        LOG_INFO("{} exceeded output queue limits (shutdown)", m_id);
-        m_con.shutdown(ERR_UNACK);
-        return;
-    }
 
     ::trace_output_msg(m_id, buf);
 
@@ -137,9 +115,6 @@ void nplex::session_t::flush_buffered_msgs()
     if (is_closed() || m_buffered_msgs.empty())
         return;
 
-    // Queue limits are intentionally not checked here. Reads may stop only
-    // after a limit is exceeded, which could otherwise lead to disconnect.
-
     for (const auto &buf : m_buffered_msgs)
         ::trace_output_msg(m_id, buf);
 
@@ -149,12 +124,12 @@ void nplex::session_t::flush_buffered_msgs()
     m_buffered_bytes = 0;
 }
 
-void nplex::session_t::process_delivery([[maybe_unused]] const msgs::Message *msg)
+void nplex::session_t::process_delivered_msg([[maybe_unused]] const msgs::Message *msg)
 {
     assert(msg);
     assert(msg->content());
 
-    if (m_updates_cid != 0 && m_lrev < m_context->last_persisted_rev() && !m_sync_in_progress)
+    if (m_updates_cid != 0 && m_lrev < m_context->last_persisted_rev() && !m_sync_task_in_progress)
         do_sync(m_updates_cid);
 }
 
@@ -177,11 +152,6 @@ void nplex::session_t::process_request(const msgs::Message *msg)
     }
 
     LOG_DEBUG("Received {} from {}", msgs::EnumNameMsgContent(msg->content_type()), m_id);
-
-    if (should_throttle()) {
-        disconnect(ERR_EXCD_LIMITS);
-        return;
-    }
 
     switch (msg->content_type())
     {
@@ -233,7 +203,7 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
                 msgs::LoginCode::UNSUPPORTED_SCHEMA
             ) 
         );
-        shutdown(ERR_SCHEMA);
+        shutdown(ERR_UNSUPPORTED_API);
         return;
     }
 
@@ -468,38 +438,45 @@ void nplex::session_t::do_sync(std::size_t cid)
     if (is_closed() || !m_updates_cid || cid != m_updates_cid)
         return;
 
+    // Update session status
     if (m_lrev == m_context->last_persisted_rev()) {
         set_status(status_e::SYNCHRONIZED);
         return;
     }
 
-    set_status(status_e::SYNCHRONIZING);
-
-    if (m_sync_in_progress)
-        return;
-
-    const auto &stats = m_con.stats();
-    const auto &params = m_con.params();
-
-    // Check output queue availability.
-    // Keep a headroom below hard unack limits to avoid triggering shutdown on send().
-    if ((stats.unack_msgs  * 100) / params.max_unack_msgs  >= MAX_PCT_OCCUPANCY_OUTPUT_QUEUE || 
-        (stats.unack_bytes * 100) / params.max_unack_bytes >= MAX_PCT_OCCUPANCY_OUTPUT_QUEUE) {
-        return;
+    switch (m_status)
+    {
+        case status_e::INITIALIZING:
+        case status_e::DISCONNECTED:
+            return;
+        case status_e::CONNECTED:
+            set_status(status_e::SYNCHRONIZING);
+            break;
+        case status_e::SYNCHRONIZED:
+            set_status(status_e::RESYNCHRONIZING);
+            break;
+        case status_e::SYNCHRONIZING:
+        case status_e::RESYNCHRONIZING:
+            break;
     }
 
-    std::uint32_t max_total_bytes = MAX_BYTES_IN_SYNC;
-    std::uint32_t unack_budget = static_cast<std::uint32_t>(params.max_unack_bytes - stats.unack_bytes);
+    assert(m_status == status_e::SYNCHRONIZING || m_status == status_e::RESYNCHRONIZING);
 
-    max_total_bytes = std::min(max_total_bytes, unack_budget);
-
-    if (max_total_bytes == 0)
+    if (m_sync_task_in_progress)
         return;
 
+    auto max_bytes = m_con.params().output_queue_max_bytes;
+    auto cur_bytes = m_con.write_queue_bytes();
+
+    // Do nothing above 50% queue utilization to avoid sending many small messages
+    if (max_bytes && (cur_bytes * 100) / max_bytes > MAX_PCT_OCCUPANCY_OUTPUT_QUEUE)
+        return;
+
+    max_bytes = (max_bytes > cur_bytes ? max_bytes - cur_bytes : 0);
     rev_t from_rev = m_lrev + 1;
 
     // First, try to serve updates from the in-memory cache.
-    auto updates = m_context->get_cached_updates(from_rev, max_total_bytes);
+    auto updates = m_context->get_cached_updates(from_rev, max_bytes);
 
     if (!updates.empty()) {
         push_updates(updates, true);
@@ -507,7 +484,7 @@ void nplex::session_t::do_sync(std::size_t cid)
     }
 
     // Fallback: launch async task to read updates from storage
-    m_sync_in_progress = true;
+    m_sync_task_in_progress = true;
 
     m_context->submit_task(
         new read_updates_task_t(
@@ -515,7 +492,7 @@ void nplex::session_t::do_sync(std::size_t cid)
             m_user,
             m_context->storage(),
             m_context->params().msg_max_bytes,
-            max_total_bytes
+            max_bytes
         ),
         [self = shared_from_this(), cid = m_updates_cid](task_t *task) {
             auto result = dynamic_cast<read_updates_task_t *>(task);
@@ -535,17 +512,16 @@ const char * nplex::session_t::strerror() const
     {
         case ERR_CLOSED_BY_LOCAL: return "closed by server";
         case ERR_CLOSED_BY_PEER: return "closed by peer";
-        case ERR_EXCD_LIMITS: return "exceeded limits";
         case ERR_MSG_ERROR: return "invalid message";
         case ERR_MSG_UNEXPECTED: return "unexpected message";
-        case ERR_MSG_SIZE: return "message too large";
+        case ERR_INPUT_OVERFLOW: return "input queue limit exceeded";
         case ERR_USR_NOT_FOUND: return "user not found";
         case ERR_USR_INVL_PWD: return "invalid password";
         case ERR_USR_MAX_CONN: return "maximum usr connections reached";
         case ERR_MAX_CONN: return "maximum total connections reached";
-        case ERR_SCHEMA: return "unsupported API version";
+        case ERR_UNSUPPORTED_API: return "unsupported API version";
         case ERR_CONNECTION_LOST: return "connection lost";
-        case ERR_UNACK: return "max unack limits exceeded";
+        case ERR_SLOW_CONSUMER: return "slow consumer";
         case ERR_DATA_RETRIEVAL: return "data retrieval error";
         default: return "unknown error";
     }
@@ -554,6 +530,10 @@ const char * nplex::session_t::strerror() const
 void nplex::session_t::send_keepalive()
 {
     if (is_closed())
+        return;
+
+    // Don't send keepalive if there are pending writes in the queue
+    if (m_con.write_queue_bytes())
         return;
 
     rev_t crev = m_context->last_persisted_rev();
@@ -604,7 +584,7 @@ void nplex::session_t::process_read_updates_task_result(std::size_t cid, read_up
     }
 
     m_lrev = task->last_rev;
-    m_sync_in_progress = false;
+    m_sync_task_in_progress = false;
 
     flush_buffered_msgs();
     do_sync(m_updates_cid);
@@ -618,24 +598,45 @@ void nplex::session_t::push_updates(std::span<const update_t> updates, bool sync
     if (m_lrev + 1 != updates.front().meta->rev)
         return;
 
-    auto msg_max_bytes = m_context->params().msg_max_bytes;
+    assert(m_status == status_e::SYNCHRONIZED);
+
+    auto max_bytes = m_con.params().output_queue_max_bytes;
+    auto cur_bytes = m_con.write_queue_bytes();
+
+    if (max_bytes && max_bytes < cur_bytes) {
+        m_status = status_e::RESYNCHRONIZING;
+        return;
+    }
+
+    max_bytes = (max_bytes ? max_bytes - cur_bytes : UINT64_MAX);
+
     rev_t crev = m_context->last_persisted_rev();
+    auto msg_max_bytes = m_context->params().msg_max_bytes;
+    std::size_t total_bytes = 0;
     updates_push_builder_t builder(m_user);
     auto it = updates.begin();
 
-    // TODO: manage the output queue overflow case
-
     while (it != updates.end())
     {
+        if (max_bytes && total_bytes > max_bytes)
+            break;
+
         for (; it != updates.end(); ++it)
         {
-            if (msg_max_bytes && builder.bytes() >= msg_max_bytes)
+            const auto bytes = builder.bytes();
+
+            if (max_bytes && (bytes > max_bytes || total_bytes >= max_bytes - bytes))
+                break;
+
+            if (msg_max_bytes && bytes >= msg_max_bytes)
                 break;
 
             m_lrev = it->meta->rev;
 
             builder.append(*it);
         }
+
+        total_bytes += builder.bytes();
 
         bool force_ending_update = (syncing && m_lrev == crev);
 
@@ -648,8 +649,7 @@ void nplex::session_t::push_updates(std::span<const update_t> updates, bool sync
 
     flush_buffered_msgs();
 
-    if (m_lrev == m_context->last_persisted_rev())
-        set_status(status_e::SYNCHRONIZED);
+    set_status(m_lrev == crev ? status_e::SYNCHRONIZED : status_e::RESYNCHRONIZING);
 }
 
 void nplex::session_t::push_session(const session_ptr &session)

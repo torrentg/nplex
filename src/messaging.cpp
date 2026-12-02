@@ -30,6 +30,8 @@ static SessionStatus convert(nplex::session_t::status_e status)
             return SessionStatus::SYNCHRONIZING;
         case nplex::session_t::status_e::SYNCHRONIZED:
             return SessionStatus::SYNCHRONIZED;
+        case nplex::session_t::status_e::RESYNCHRONIZING:
+            return SessionStatus::RESYNCHRONIZING;
         case nplex::session_t::status_e::DISCONNECTED:
             return SessionStatus::DISCONNECTED;
     }
