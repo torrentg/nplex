@@ -40,7 +40,7 @@ static constexpr const char *USER_MAX_CONNECTIONS                       = "max-c
 static constexpr const char *USER_KEEPALIVE_MILLIS                      = "keepalive-millis";
 static constexpr const char *USER_TIMEOUT_FACTOR                        = "timeout-factor";
 static constexpr const char *USER_OUTPUT_QUEUE_MAX_BYTES                = "output-queue-max-bytes";
-static constexpr const char *USER_OUTPUT_QUEUE_MAX_MILLIS               = "output-queue-max-millis";
+static constexpr const char *USER_LAG_MILLIS                            = "lag-millis";
 static constexpr const char *USER_LAG_POLICY                            = "lag-policy";
 static constexpr const char *USER_ACL                                   = "acl";
 
@@ -70,7 +70,7 @@ static constexpr std::uint32_t DEFAULT_USER_MAX_CONNECTIONS             = 5;
 static constexpr std::uint32_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
 static constexpr float         DEFAULT_USER_TIMEOUT_FACTOR              = 3.0;
 static constexpr std::uint32_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES      = 50 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_USER_OUTPUT_QUEUE_MAX_MILLIS     = 30000;
+static constexpr std::uint32_t DEFAULT_USER_LAG_MILLIS                  = 30000;
 static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
 
 // Output queue policies
@@ -109,7 +109,7 @@ template<typename T = float>
 static T parse_float(const std::string_view &str)
 {
     static_assert(std::is_floating_point_v<T>);
-    
+
     if (str.empty() || !isdigit(str[0]))
         throw nplex::nplex_exception("invalid float value ({})", str);
 
@@ -264,8 +264,8 @@ static void parse_section_user(nplex::user_t &user, const char *name, const char
         user.params.connection.keepalive_millis = parse_uint(value);
     } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_BYTES) == 0) {
         user.params.connection.output_queue_max_bytes = parse_bytes<std::size_t>(value);
-    } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_MILLIS) == 0) {
-        user.params.connection.output_queue_max_millis = parse_uint(value);
+    } else if (strcmp(name, USER_LAG_MILLIS) == 0) {
+        user.params.connection.lag_millis = parse_uint(value);
     } else if (strcmp(name, USER_LAG_POLICY) == 0) {
         user.params.connection.lag_policy = parse_lag_policy(value);
     } else if (strcmp(name, USER_TIMEOUT_FACTOR) == 0) {
@@ -366,7 +366,7 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.default_user.params.connection.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
     cfg.default_user.params.connection.timeout_factor = DEFAULT_USER_TIMEOUT_FACTOR;
     cfg.default_user.params.connection.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
-    cfg.default_user.params.connection.output_queue_max_millis = DEFAULT_USER_OUTPUT_QUEUE_MAX_MILLIS;
+    cfg.default_user.params.connection.lag_millis = DEFAULT_USER_LAG_MILLIS;
     cfg.default_user.params.connection.lag_policy = DEFAULT_USER_LAG_POLICY;
 
     // Sanity: ensure tombstone_min_age does not exceed tombstone_max_age when both are set.
@@ -401,9 +401,9 @@ static void normalize(nplex::config_t &cfg)
 
         auto &con = user.params.connection;
 
-        normalize_unlimited(con.output_queue_max_bytes);
-        normalize_unlimited(con.output_queue_max_millis);
         normalize_unlimited(con.input_queue_max_bytes);
+        normalize_unlimited(con.output_queue_max_bytes);
+        normalize_unlimited(con.lag_millis);
     }
 }
 
@@ -472,7 +472,7 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.connection.keepalive_millis << std::endl;
     ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", default_user.params.connection.timeout_factor) << std::endl;
     ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.output_queue_max_bytes) << std::endl;
-    ofs << USER_OUTPUT_QUEUE_MAX_MILLIS << " = " << default_user.params.connection.output_queue_max_millis << std::endl;
+    ofs << USER_LAG_MILLIS << " = " << default_user.params.connection.lag_millis << std::endl;
     ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.connection.lag_policy) << std::endl;
     ofs << std::endl;
 
@@ -497,8 +497,8 @@ void nplex::config_t::save(const fs::path &filepath) const
             ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", user.params.connection.timeout_factor) << std::endl;
         if (user.params.connection.output_queue_max_bytes != default_user.params.connection.output_queue_max_bytes)
             ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.output_queue_max_bytes) << std::endl;
-        if (user.params.connection.output_queue_max_millis != default_user.params.connection.output_queue_max_millis)
-            ofs << USER_OUTPUT_QUEUE_MAX_MILLIS << " = " << user.params.connection.output_queue_max_millis << std::endl;
+        if (user.params.connection.lag_millis != default_user.params.connection.lag_millis)
+            ofs << USER_LAG_MILLIS << " = " << user.params.connection.lag_millis << std::endl;
         if (user.params.connection.lag_policy != default_user.params.connection.lag_policy)
             ofs << USER_LAG_POLICY << " = " << to_str(user.params.connection.lag_policy) << std::endl;
 

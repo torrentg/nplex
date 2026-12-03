@@ -77,14 +77,14 @@ void nplex::store_t::mark_as_removed(const std::vector<key_t> &keys, const meta_
     for (const auto &key : keys)
     {
         auto it = m_data.find(key);
-    
+
         if (it == m_data.end())
             continue;
 
         it->second = removed_value;
         m_tombstones.push({key, rev_});
     }
-    
+
     if (m_tombstones.size() > num_tombstones)
         purge_tombstones();
 }

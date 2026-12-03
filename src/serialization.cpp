@@ -1,4 +1,4 @@
-#include "messaging.hpp"
+#include "serialization.hpp"
 #include "user.hpp"
 #include "utils.hpp"
 #include "store.hpp"
@@ -200,116 +200,8 @@ static fb::Offset<nplex::msgs::Snapshot> serialize_snapshot(fb::FlatBufferBuilde
 }
 
 // ==========================================================
-// outgoing_network_frames_t methods
-// ==========================================================
-
-nplex::outgoing_network_frames_t * nplex::outgoing_network_frames_t::create(std::span<DetachedBuffer> msgs)
-{
-    if (msgs.empty() || msgs.size() > max_num_msgs())
-        throw std::invalid_argument("invalid number of messages");
-
-    size_t total_length = 0;
-    size_t num_msgs = msgs.size();
-    size_t allocation_size = sizeof(outgoing_network_frames_t) + num_msgs * (2 * sizeof(uv_buf_t) + sizeof(values_t));
-
-    char *ptr = static_cast<char *>(::operator new(allocation_size));
-
-    outgoing_network_frames_t *ret = new (ptr) outgoing_network_frames_t();
-    uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
-    values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
-
-    for (size_t i = 0; i < num_msgs; ++i)
-    {
-        auto &content = msgs[i];
-        if (content.size() > UINT32_MAX) {
-            destroy(ret);
-            throw std::overflow_error("Message content exceeds maximum allowed size");
-        }
-
-        std::uint32_t content_len = static_cast<std::uint32_t>(content.size());
-        std::uint32_t frame_len = content_len + 2 * sizeof(std::uint32_t);
-        std::uint32_t checksum = 0;
-
-        values_ptr[i].len = htonl(content_len);
-        total_length += frame_len;
-
-        new (&values_ptr[i].content) DetachedBuffer();
-        values_ptr[i].content = std::move(content);
-
-        checksum = crc32(reinterpret_cast<const char *>(values_ptr[i].content.data()), content_len);
-        values_ptr[i].checksum = htonl(checksum);
-
-        buf_ptr[2 * i + 0] = uv_buf_t{.base = reinterpret_cast<char *>(&values_ptr[i].len), .len = 2 * sizeof(std::uint32_t)};
-        buf_ptr[2 * i + 1] = uv_buf_t{.base = reinterpret_cast<char *>(values_ptr[i].content.data()), .len = content_len};
-    }
-
-    ret->num_msgs = static_cast<std::uint32_t>(num_msgs);
-
-    if (total_length > 0xFFFFFFFF) {
-        destroy(ret);
-        throw std::overflow_error("Total message length exceeds maximum allowed size");
-    }
-
-    ret->total_length = static_cast<std::uint32_t>(total_length);
-
-    return ret;
-}
-
-nplex::outgoing_network_frames_t::~outgoing_network_frames_t()
-{
-    if (num_msgs == 0)
-        return;
-
-    char *ptr = reinterpret_cast<char *>(this);
-    uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
-    values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
-
-    for (size_t i = 0; i < 2 * num_msgs; ++i)
-        buf_ptr[i].~uv_buf_t();
-
-    for (size_t i = 0; i < num_msgs; ++i)
-        values_ptr[i].~values_t();
-}
-
-void nplex::outgoing_network_frames_t::destroy(outgoing_network_frames_t *obj)
-{
-    if (obj == nullptr)
-        return;
-
-    auto ptr = static_cast<void *>(obj);
-    obj->~outgoing_network_frames_t();
-    ::operator delete(ptr);
-}
-
-// ==========================================================
 // nplex functions
 // ==========================================================
-
-const nplex::msgs::Message * nplex::parse_network_frame(const char *ptr, size_t len)
-{
-    if (len <= 2 * sizeof(std::uint32_t))
-        return nullptr;
-
-    std::uint32_t content_len = ntohl_ptr(ptr);
-
-    if (len != (2 * sizeof(std::uint32_t) + content_len))
-        return nullptr;
-
-    std::uint32_t checksum = ntohl_ptr(ptr + sizeof(std::uint32_t));
-
-    ptr += 2 * sizeof(std::uint32_t);
-    len -= 2 * sizeof(std::uint32_t);
-
-    if (checksum != crc32(ptr, len))
-        return nullptr;
-
-    auto verifier = fb::Verifier(reinterpret_cast<const std::uint8_t *>(ptr), len);
-
-    if (!verifier.VerifyBuffer<Message>(nullptr))
-        return nullptr;
-
-    return fb::GetRoot<Message>(ptr);
-}
 
 DetachedBuffer nplex::create_login_response(std::size_t cid, LoginCode code, rev_t rev0, rev_t crev, const user_ptr &user)
 {

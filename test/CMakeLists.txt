@@ -23,13 +23,8 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/journal_catalog_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/main.cpp
     ${CMAKE_CURRENT_LIST_DIR}/match_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/serialization_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/utils_test.cpp
-)
-
-set_source_files_properties(
-    ${CMAKE_CURRENT_LIST_DIR}/messaging_test.cpp
-    PROPERTIES 
-    COMPILE_OPTIONS "-Wno-conversion"
 )
 
 target_link_libraries(

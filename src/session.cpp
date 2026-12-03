@@ -1,5 +1,5 @@
 #include "session.hpp"
-#include "messaging.hpp"
+#include "serialization.hpp"
 #include "utils.hpp"
 #include "user.hpp"
 #include "context.hpp"
@@ -54,11 +54,18 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) :
     connection_params_t default_params = {
         .keepalive_millis = NO_USER_TIMEOUT,
         .timeout_factor = 1.0f,
-        .input_queue_max_bytes = NO_USER_INPUT_MAX_BYTES
+        .input_queue_max_bytes = NO_USER_INPUT_MAX_BYTES,
+        .lag_millis = 0
     };
 
     m_con.config(default_params);
-    m_con.enable_connection_lost();
+}
+
+bool nplex::session_t::is_saturated() const
+{
+    auto max_bytes = m_con.params().output_queue_max_bytes;
+    auto cur_bytes = m_con.write_queue_bytes();
+    return (max_bytes != 0 && cur_bytes >= max_bytes);
 }
 
 void nplex::session_t::release()
@@ -106,7 +113,7 @@ void nplex::session_t::send_buffered_msg(DetachedBuffer &&buf)
     m_buffered_bytes += buf.size();
     m_buffered_msgs.emplace_back(std::move(buf));
 
-    if (m_buffered_msgs.size() >= outgoing_network_frames_t::max_num_msgs())
+    if (m_buffered_msgs.size() >= outgoing_network_frames_t::max_num_msgs)
         flush_buffered_msgs();
 }
 
@@ -124,13 +131,30 @@ void nplex::session_t::flush_buffered_msgs()
     m_buffered_bytes = 0;
 }
 
-void nplex::session_t::process_delivered_msg([[maybe_unused]] const msgs::Message *msg)
+void nplex::session_t::process_delivered_msg([[maybe_unused]] const msgs::Message *msg, uint64_t millis)
 {
-    assert(msg);
-    assert(msg->content());
+    auto lag_millis = m_con.params().lag_millis;
+    bool has_lag = (lag_millis && millis >= m_con.params().lag_millis);
 
-    if (m_updates_cid != 0 && m_lrev < m_context->last_persisted_rev() && !m_sync_task_in_progress)
+    if (has_lag)
+        process_delivery_lag();
+
+    if (m_status == status_e::SYNCHRONIZING || m_status == status_e::RESYNCHRONIZING)
         do_sync(m_updates_cid);
+}
+
+void nplex::session_t::process_delivery_lag()
+{
+    assert(m_con.params().lag_millis);
+    m_has_lag = true;
+
+    if (m_con.params().lag_policy == nplex::lag_policy_e::DISCONNECT) {
+        disconnect(ERR_SLOW_CONSUMER);
+        return;
+    }
+
+    if (m_status == status_e::SYNCHRONIZED)
+        set_status(status_e::RESYNCHRONIZING);
 }
 
 void nplex::session_t::process_requests(std::span<const msgs::Message *> msgs)
@@ -257,9 +281,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     m_id = fmt::format("{}@{}", m_user->name, m_con.addr().str());
     m_con.config(m_user->params.connection);
 
-    m_con.enable_keepalive();
-    m_con.enable_connection_lost();
-
     LOG_INFO("New session: {}", m_id);
 
     send(
@@ -360,8 +381,6 @@ void nplex::session_t::process_updates_request(const msgs::UpdatesRequest *req)
     }
 
     // Case: request accepted
-    m_updates_cid = cid;
-
     send_buffered_msg(
         create_updates_response(
             cid,
@@ -371,7 +390,9 @@ void nplex::session_t::process_updates_request(const msgs::UpdatesRequest *req)
         )
     );
 
+    m_updates_cid = cid;
     m_lrev = rev;
+    set_status(status_e::SYNCHRONIZING);
     do_sync(m_updates_cid);
 }
 
@@ -438,8 +459,11 @@ void nplex::session_t::do_sync(std::size_t cid)
     if (is_closed() || !m_updates_cid || cid != m_updates_cid)
         return;
 
+    auto max_bytes = m_con.params().output_queue_max_bytes;
+    auto cur_bytes = m_con.write_queue_bytes();
+
     // Update session status
-    if (m_lrev == m_context->last_persisted_rev()) {
+    if (m_lrev == m_context->last_persisted_rev() && !m_has_lag && !is_saturated()) {
         set_status(status_e::SYNCHRONIZED);
         return;
     }
@@ -448,10 +472,9 @@ void nplex::session_t::do_sync(std::size_t cid)
     {
         case status_e::INITIALIZING:
         case status_e::DISCONNECTED:
-            return;
         case status_e::CONNECTED:
-            set_status(status_e::SYNCHRONIZING);
-            break;
+            assert(false);
+            return;
         case status_e::SYNCHRONIZED:
             set_status(status_e::RESYNCHRONIZING);
             break;
@@ -464,9 +487,6 @@ void nplex::session_t::do_sync(std::size_t cid)
 
     if (m_sync_task_in_progress)
         return;
-
-    auto max_bytes = m_con.params().output_queue_max_bytes;
-    auto cur_bytes = m_con.write_queue_bytes();
 
     // Do nothing above 50% queue utilization to avoid sending many small messages
     if (max_bytes && (cur_bytes * 100) / max_bytes > MAX_PCT_OCCUPANCY_OUTPUT_QUEUE)
@@ -532,10 +552,6 @@ void nplex::session_t::send_keepalive()
     if (is_closed())
         return;
 
-    // Don't send keepalive if there are pending writes in the queue
-    if (m_con.write_queue_bytes())
-        return;
-
     rev_t crev = m_context->last_persisted_rev();
     send(create_keepalive_push(crev));
 }
@@ -598,13 +614,14 @@ void nplex::session_t::push_updates(std::span<const update_t> updates, bool sync
     if (m_lrev + 1 != updates.front().meta->rev)
         return;
 
-    assert(m_status == status_e::SYNCHRONIZED);
+    assert(m_status == status_e::SYNCHRONIZED || m_status == status_e::SYNCHRONIZING || m_status == status_e::RESYNCHRONIZING);
 
     auto max_bytes = m_con.params().output_queue_max_bytes;
     auto cur_bytes = m_con.write_queue_bytes();
 
-    if (max_bytes && max_bytes < cur_bytes) {
-        m_status = status_e::RESYNCHRONIZING;
+    if (is_saturated()) {
+        if (m_status == status_e::SYNCHRONIZED)
+            set_status(status_e::RESYNCHRONIZING);
         return;
     }
 
@@ -649,7 +666,10 @@ void nplex::session_t::push_updates(std::span<const update_t> updates, bool sync
 
     flush_buffered_msgs();
 
-    set_status(m_lrev == crev ? status_e::SYNCHRONIZED : status_e::RESYNCHRONIZING);
+    if (m_lrev == crev && !m_has_lag && !is_saturated())
+        set_status(status_e::SYNCHRONIZED);
+    else
+        set_status(status_e::RESYNCHRONIZING);
 }
 
 void nplex::session_t::push_session(const session_ptr &session)
@@ -672,6 +692,11 @@ void nplex::session_t::set_status(status_e status)
         return;
 
     m_status = status;
+
+    if (m_status == status_e::RESYNCHRONIZING && m_con.params().lag_policy == nplex::lag_policy_e::DISCONNECT) {
+        disconnect(ERR_SLOW_CONSUMER);
+        return;
+    }
 
     if (m_status != status_e::INITIALIZING)
         m_context->publish_session(shared_from_this());

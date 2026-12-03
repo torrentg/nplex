@@ -41,20 +41,21 @@ class session_t : public std::enable_shared_from_this<session_t>
     const std::string & id() const { return m_id; }
     const user_ptr & user() const { return m_user; }
     const addr_t & addr() const { return m_con.addr(); }
-    const millis_t & connected_at() const { return m_con.stats().time0; }
-    const millis_t & disconnected_at() const { return m_con.stats().time1; }
+    const millis_t & connected_at() const { return m_con.stats().since; }
     const context_ptr & context() const { return m_context; }
     const status_e & status() const { return m_status; }
     bool is_logged() const { return (!!m_user); }
     bool is_closed() const { return (m_con.is_closed()); }
+    bool is_saturated() const;
     int error() const { return m_con.error(); }
     const char * strerror() const;
 
     // Rest of methods
     void shutdown(int rc);
     void disconnect(int rc);
+    void process_delivery_lag();
+    void process_delivered_msg(const msgs::Message *msg, uint64_t millis);
     void process_requests(std::span<const msgs::Message *> msgs);
-    void process_delivered_msg(const msgs::Message *msg);
     void push_updates(std::span<const update_t> updates, bool syncing = false);
     void push_session(const std::shared_ptr<session_t> &session);
     void send_keepalive();
@@ -73,6 +74,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     std::vector<DetachedBuffer> m_buffered_msgs;    // Messages waiting to be sent
     std::size_t m_buffered_bytes = 0;               // Total size of buffered messages
     status_e m_status = status_e::INITIALIZING;     // Session status
+    bool m_has_lag = false;                         // Indicates if there is a lag detected
 
     void send(DetachedBuffer &&buf);
     void send_buffered_msg(DetachedBuffer &&buf);

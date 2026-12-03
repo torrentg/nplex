@@ -43,7 +43,7 @@ Default values applied to all users unless overridden in their individual sectio
 | `keepalive-millis` | `3000` | Maximum idle time before sending a keepalive, in milliseconds (0 to disable). |
 | `timeout-factor` | `3.0` | Connection is considered lost if no keepalive is received within keepalive_millis × timeout_factor. |
 | `output-queue-max-bytes` | `50MB` | Recommended maximum output queue size in bytes (0 for unlimited). |
-| `output-queue-max-millis` | `30000` | Maximum output queue lag in milliseconds (0 for unlimited). |
+| `lag-millis` | `30000` | Maximum output message lag in milliseconds (0 for unlimited). |
 | `lag-policy` | `resync` | Policy applied when an output queue limit is exceeded (disconnect\|resync). |
 
 ## User Sections (e.g. `[admin]`, `[jdoe]`)
@@ -62,7 +62,7 @@ User parameters inherit from `[user-defaults]` and can be overridden individuall
 | `keepalive-millis` | inherited | Override default keepalive interval. |
 | `timeout-factor` | inherited | Override default timeout factor. |
 | `output-queue-max-bytes` | inherited | Override default maximum output queue size in bytes. |
-| `output-queue-max-millis` | inherited | Override default maximum output queue lag in milliseconds. |
+| `lag-millis` | inherited | Override default maximum output message lag in milliseconds. |
 | `lag-policy` | inherited | Override default lag policy. |
 | `acl` | none | Access control rule.<br/>Format: `[crud]:<glob pattern>`.<br/>Multiple `acl` entries are allowed.<br/>They are evaluated *in order* (first match applies). |
 

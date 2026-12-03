@@ -4,14 +4,16 @@
 
 namespace nplex {
 
-// log_level_e related functions
-log_level_e parse_log_level(const std::string_view &str);
-std::string to_string(log_level_e level);
-
-// Utility class (comparator)
+/**
+ * Comparator for std::shared_ptr<T> that allows transparent comparisons.
+ * Supports comparisons between std::shared_ptr<T> and T*.
+ * 
+ * #tparam T Type of the object pointed to by the shared pointer.
+ */
 template<typename T>
 struct shared_ptr_compare
 {
+    static_assert(std::is_object_v<T>, "T must be an object type.");
     using is_transparent = std::true_type;
 
     // std::shared_ptr<T> vs std::shared_ptr<T>
@@ -28,10 +30,45 @@ struct shared_ptr_compare
     }
 };
 
-// Convert bytes to a human readable string (ex. 13.34MB)
+/**
+ * Timer utility class to measure elapsed time.
+ */
+class timer_t
+{
+  public:
+    using clock_t = std::chrono::steady_clock;
+
+    timer_t() : m_start(clock_t::now()) {}
+
+    void reset() noexcept {
+        m_start = clock_t::now();
+    }
+
+    template<typename Duration = std::chrono::milliseconds>
+    auto elapsed() const noexcept {
+        return std::chrono::duration_cast<Duration>(clock_t::now() - m_start).count();
+    }
+
+  private:
+    clock_t::time_point m_start;
+};
+
+/**
+ * Convert bytes to a human readable string (ex. 13.34MB)
+ * 
+ * @param[in] bytes Number of bytes to convert.
+ * 
+ * @return Human readable string representation of the byte count.
+ */
 std::string bytes_to_string(std::size_t bytes);
 
-// Estimate the number of bytes an update will take when serialized
+/**
+ * Estimate the number of bytes an update will take when serialized.
+ * 
+ * @param[in] update Update to estimate.
+ * 
+ * @return Estimated number of bytes.
+ */
 std::size_t estimate_bytes(const update_t &update);
 
 /**
@@ -123,5 +160,23 @@ std::string crud_to_string(std::uint8_t crud);
  * @exception std::invalid_argument If the input string is not in the correct format.
  */
 std::uint8_t parse_crud(const std::string_view &str);
+
+/** 
+ * Parse a log level from its string representation.
+ * 
+ * @param[in] str String representation of the log level.
+ * 
+ * @return Parsed log level.
+ */
+log_level_e parse_log_level(const std::string_view &str);
+
+/**
+ * Convert a log level to its string representation.
+ * 
+ * @param[in] level Log level to convert.
+ * 
+ * @return String representation of the log level.
+ */
+std::string to_string(log_level_e level);
 
 } // namespace nplex

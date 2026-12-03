@@ -2,7 +2,7 @@
 
 #include "common.hpp"
 #include "storage.hpp"
-#include "messaging.hpp"
+#include "serialization.hpp"
 #include "store.hpp"
 #include <uv.h>
 #include <functional>

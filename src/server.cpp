@@ -1,6 +1,5 @@
 #include "server.hpp"
 #include "exception.hpp"
-#include "messaging.hpp"
 #include "context.hpp"
 #include "config.hpp"
 #include "logger.hpp"
@@ -108,10 +107,6 @@ static void cb_close_handle(uv_handle_t *handle, void *arg)
         case UV_ASYNC:
             LOG_TRACE("Closing UV_ASYNC");
             uv_close(handle, nullptr);
-            break;
-        case UV_TIMER:
-            LOG_TRACE("Closing UV_TIMER");
-            uv_close(handle, (uv_close_cb) free);
             break;
         default:
             LOG_TRACE("Closing UV_{}", uv_handle_type_name(handle->type));

@@ -357,8 +357,6 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/src/json.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/logger.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/logger.hpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/messaging.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/messaging.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/params.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/persister.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/readme_template.cpp
@@ -367,6 +365,8 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/src/schema1.fbs
     ${CMAKE_CURRENT_LIST_DIR}/src/schema2.fbs
     ${CMAKE_CURRENT_LIST_DIR}/src/schema3.fbs
+    ${CMAKE_CURRENT_LIST_DIR}/src/serialization.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/serialization.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/server.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/server.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/session.cpp
@@ -433,7 +433,7 @@ set_source_files_properties(
 )
 
 set_source_files_properties(
-    ${CMAKE_CURRENT_LIST_DIR}/src/messaging.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/serializationcpp
     PROPERTIES 
     COMPILE_OPTIONS "-Wno-conversion"
 )

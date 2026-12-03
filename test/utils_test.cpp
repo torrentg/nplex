@@ -52,7 +52,7 @@ TEST_CASE("parse_crud")
     CHECK_THROWS(parse_crud("crux"));
 }
 
-TEST_CASE("checksum")
+TEST_CASE("crc32")
 {
     const char data[] = "The quick brown fox jumps over the lazy dog";
     const std::uint32_t expected_crc = 0x22620404; // precomputed using https://crccalc.com/

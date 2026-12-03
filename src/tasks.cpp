@@ -1,6 +1,5 @@
 #include "tasks.hpp"
 #include "exception.hpp"
-#include "messaging.hpp"
 #include "session.hpp"
 #include "context.hpp"
 #include "logger.hpp"

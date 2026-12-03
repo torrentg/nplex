@@ -1,6 +1,6 @@
 #include "writer_thread.hpp"
 #include "exception.hpp"
-#include "messaging.hpp"
+#include "serialization.hpp"
 #include "common.hpp"
 #include "logger.hpp"
 #include "utils.hpp"
@@ -135,7 +135,6 @@ void nplex::writer_thread_t::run()
     std::vector<DetachedBuffer> buffers_batch;
     std::vector<entry_t> entries_batch;
     std::size_t bytes_batch = 0;
-    std::uint64_t start_time = 0;
     std::exception_ptr excp_ptr;
 
     updates_batch.reserve(32);
@@ -208,7 +207,7 @@ void nplex::writer_thread_t::run()
         assert(updates_batch.size() == entries_batch.size());
 
         // Step3: Write batch to journal
-        start_time = uv_hrtime();
+        timer_t timer{};
         excp_ptr = nullptr;
         num_writes = 0;
 
@@ -223,9 +222,9 @@ void nplex::writer_thread_t::run()
         }
 
         LOG_TRACE("Writer thread wrote {}/{} entries ({} bytes) in {}μs", 
-            num_writes, entries_batch.size(), bytes_to_string(bytes_batch), (uv_hrtime() - start_time) / 1000);
+            num_writes, entries_batch.size(), bytes_to_string(bytes_batch), 
+            timer.elapsed<std::chrono::microseconds>());
 
-        UNUSED(start_time);
         assert(num_writes <= entries_batch.size());
 
         // Step4: Reports back results via callback

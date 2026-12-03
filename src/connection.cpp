@@ -1,11 +1,10 @@
 #include "connection.hpp"
-#include "messaging.hpp"
-#include "context.hpp"
 #include "session.hpp"
 #include "logger.hpp"
+#include "utils.hpp"
 #include <flatbuffers/flatbuffers.h>
-#include <cassert>
 #include <arpa/inet.h>
+#include <cassert>
 
 // ==========================================================
 // Internal (static) functions
@@ -66,151 +65,179 @@ static int get_peeraddr(const uv_tcp_t *con, char *str, size_t len)
 static void cb_tcp_alloc(uv_handle_t *handle, size_t suggested_size, uv_buf_t *buf)
 {
     UNUSED(suggested_size);
-
-    auto obj = reinterpret_cast<nplex::connection_s *>(handle);
-
-    buf->base = obj->m_input_buffer;
-    buf->len = sizeof(obj->m_input_buffer);
+    auto obj = reinterpret_cast<nplex::connection_s *>(handle->data);
+    assert(obj);
+    obj->on_tcp_alloc(buf);
 }
 
 static void cb_tcp_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
 {
-    using namespace nplex;
-
-    auto obj = reinterpret_cast<nplex::connection_s *>(stream);
-
-    if (nread == 0)
-        return;
-
-    if (nread == UV_EOF || buf->base == nullptr) {
-        obj->disconnect(ERR_CLOSED_BY_PEER);
-        return;
-    }
-
-    if (nread < 0) {
-        obj->disconnect((int) nread);
-        return;
-    }
-
-    obj->report_peer_activity();
-
-    obj->m_input_msg.append(buf->base, static_cast<std::size_t>(nread));
-
-    if (obj->m_input_msg.size() > obj->m_params.input_queue_max_bytes) {
-        obj->disconnect(ERR_INPUT_OVERFLOW);
-        return;
-    }
-
-    while (true)
-    {
-        std::size_t consumed = 0;
-        const auto bytes_available = obj->m_input_msg.size();
-
-        obj->m_input_batch.clear();
-
-        while (consumed + sizeof(std::uint32_t) <= bytes_available)
-        {
-            const char *ptr = obj->m_input_msg.data() + consumed;
-            std::uint32_t content_len = ntohl_ptr(ptr);
-            std::size_t frame_len = content_len + 2 * sizeof(std::uint32_t);
-
-            if ((bytes_available - consumed) < frame_len)
-                break;
-
-            auto msg = parse_network_frame(ptr, frame_len);
-
-            if (!msg) {
-                obj->disconnect(ERR_MSG_ERROR);
-                return;
-            }
-
-            obj->m_stats.recv_msgs++;
-            obj->m_stats.recv_bytes += frame_len;
-            obj->m_input_batch.push_back(msg);
-            consumed += frame_len;
-
-            if (obj->m_input_batch.size() >= outgoing_network_frames_t::max_num_msgs())
-                break;
-        }
-
-        if (consumed == 0)
-            break;
-
-        assert(!obj->m_input_batch.empty());
-        obj->session()->process_requests(obj->m_input_batch);
-        obj->m_input_batch.clear();
-
-        obj->m_input_msg.erase(0, consumed);
-    }
+    auto obj = reinterpret_cast<nplex::connection_s *>(stream->data);
+    assert(obj);
+    obj->on_tcp_read(nread, buf);
 }
 
 static void cb_tcp_write(uv_write_t *req, int status)
 {
-    using namespace nplex;
-
-    auto chunk = static_cast<outgoing_network_frames_t *>(req->data);
-    auto obj = reinterpret_cast<connection_s *>(req->handle);
-
-    outgoing_network_frames_deleter guard(chunk);
-
+    auto chunk = static_cast<nplex::outgoing_network_frames_t *>(req->data);
     assert(chunk);
-    assert(obj->m_stats.unack_msgs >= chunk->get_num_msgs());
-    assert(obj->m_stats.unack_bytes >= chunk->get_total_length());
-
-    obj->m_stats.unack_msgs -= chunk->get_num_msgs();
-    obj->m_stats.unack_bytes -= chunk->get_total_length();
-    obj->m_stats.sent_msgs += chunk->get_num_msgs();
-    obj->m_stats.sent_bytes += chunk->get_total_length();
-
-    if (status < 0) {
-        obj->disconnect(status);
-        return;
-    }
-
-    obj->report_peer_activity();
-
-    for (size_t i = 0; i < chunk->get_num_msgs(); ++i) {
-        auto ptr = fb::GetRoot<nplex::msgs::Message>(chunk->get_msg(i));
-        obj->session()->process_delivered_msg(ptr);
-    }
-}
-
-static void cb_close_timer(uv_handle_t *handle)
-{
-    LOG_TRACE("Closing timer");
-    delete reinterpret_cast<uv_timer_t *>(handle);
-}
-
-static void cb_close_connection(uv_handle_t *handle)
-{
-    LOG_TRACE("Closing connection");
-
-    using namespace nplex;
-
-    auto obj = reinterpret_cast<connection_s *>(handle);
-
-    // There is no guarantee on timer destruction order
-    // In fact, they are destroyed after the session removal
-
-    obj->m_timer_disconnect = nullptr;
-    obj->m_timer_keepalive = nullptr;
-
-    auto session = obj->session();
-    session->release();
+    auto obj = reinterpret_cast<nplex::connection_s *>(req->handle->data);
+    assert(obj);
+    obj->on_tcp_write(chunk, status);
 }
 
 static void cb_tcp_shutdown(uv_shutdown_t *req, int status)
 {
-    LOG_TRACE("Shutdown connection");
-
-    using namespace nplex;
-
-    auto obj = reinterpret_cast<connection_s *>(req->data);
+    auto obj = reinterpret_cast<nplex::connection_s *>(req->data);
     assert(obj);
-
     delete req;
+    obj->on_tcp_shutdown(status);
+}
 
-    obj->disconnect(status);
+static void cb_close_connection(uv_handle_t *handle)
+{
+    auto obj = reinterpret_cast<nplex::connection_s *>(handle);
+    obj->on_close();
+}
+
+static void cb_keepalive_timeout(uv_timer_t* timer)
+{
+    auto obj = static_cast<nplex::connection_s *>(timer->data);
+    assert(obj);
+    obj->on_keepalive_timeout();
+}
+
+static void cb_connection_lost_timeout(uv_timer_t* timer)
+{
+    auto obj = static_cast<nplex::connection_s *>(timer->data);
+    assert(obj);
+    obj->on_connection_lost_timeout();
+}
+
+static void cb_lag_timeout(uv_timer_t* timer)
+{
+    auto obj = static_cast<nplex::connection_s *>(timer->data);
+    assert(obj);
+    obj->on_lag_timeout();
+}
+
+static void cb_close_timer(uv_handle_t *handle)
+{
+    delete reinterpret_cast<uv_timer_t *>(handle);
+}
+
+// ==========================================================
+// outgoing_network_frames_t methods
+// ==========================================================
+
+nplex::outgoing_network_frames_t * nplex::outgoing_network_frames_t::create(std::span<DetachedBuffer> msgs, uv_loop_t *loop)
+{
+    if (msgs.empty() || msgs.size() > max_num_msgs)
+        throw std::invalid_argument("invalid number of messages");
+
+    size_t total_length = 0;
+    size_t num_msgs = msgs.size();
+    size_t allocation_size = sizeof(outgoing_network_frames_t) + num_msgs * (2 * sizeof(uv_buf_t) + sizeof(values_t));
+
+    char *ptr = static_cast<char *>(::operator new(allocation_size));
+
+    outgoing_network_frames_t *ret = new (ptr) outgoing_network_frames_t();
+    uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
+    values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
+
+    for (size_t i = 0; i < num_msgs; ++i)
+    {
+        auto &content = msgs[i];
+        if (content.size() > UINT32_MAX) {
+            destroy(ret);
+            throw std::overflow_error("Message content exceeds maximum allowed size");
+        }
+
+        std::uint32_t content_len = static_cast<std::uint32_t>(content.size());
+        std::uint32_t frame_len = content_len + 2 * sizeof(std::uint32_t);
+        std::uint32_t checksum = 0;
+
+        values_ptr[i].len = htonl(content_len);
+        total_length += frame_len;
+
+        new (&values_ptr[i].content) DetachedBuffer();
+        values_ptr[i].content = std::move(content);
+
+        checksum = crc32(reinterpret_cast<const char *>(values_ptr[i].content.data()), content_len);
+        values_ptr[i].checksum = htonl(checksum);
+
+        buf_ptr[2 * i + 0] = uv_buf_t{.base = reinterpret_cast<char *>(&values_ptr[i].len), .len = 2 * sizeof(std::uint32_t)};
+        buf_ptr[2 * i + 1] = uv_buf_t{.base = reinterpret_cast<char *>(values_ptr[i].content.data()), .len = content_len};
+    }
+
+    ret->num_msgs = static_cast<std::uint32_t>(num_msgs);
+
+    if (total_length > UINT32_MAX) {
+        destroy(ret);
+        throw std::overflow_error("Total message length exceeds maximum allowed size");
+    }
+
+    ret->total_length = static_cast<std::uint32_t>(total_length);
+    ret->created_at = uv_now(loop);
+    ret->next = nullptr;
+
+    return ret;
+}
+
+void nplex::outgoing_network_frames_t::destroy(outgoing_network_frames_t *obj)
+{
+    if (obj == nullptr)
+        return;
+
+    auto ptr = static_cast<void *>(obj);
+    obj->~outgoing_network_frames_t();
+    ::operator delete(ptr);
+}
+
+nplex::outgoing_network_frames_t::~outgoing_network_frames_t()
+{
+    if (num_msgs == 0)
+        return;
+
+    char *ptr = reinterpret_cast<char *>(this);
+    uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
+    values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
+
+    for (size_t i = 0; i < 2 * num_msgs; ++i)
+        buf_ptr[i].~uv_buf_t();
+
+    for (size_t i = 0; i < num_msgs; ++i)
+        values_ptr[i].~values_t();
+}
+
+// ==========================================================
+// nplex functions
+// ==========================================================
+
+const nplex::msgs::Message * nplex::parse_network_frame(const char *ptr, size_t len)
+{
+    if (len <= 2 * sizeof(std::uint32_t))
+        return nullptr;
+
+    std::uint32_t content_len = ntohl_ptr(ptr);
+
+    if (len != (2 * sizeof(std::uint32_t) + content_len))
+        return nullptr;
+
+    std::uint32_t checksum = ntohl_ptr(ptr + sizeof(std::uint32_t));
+
+    ptr += 2 * sizeof(std::uint32_t);
+    len -= 2 * sizeof(std::uint32_t);
+
+    if (checksum != crc32(ptr, len))
+        return nullptr;
+
+    auto verifier = fb::Verifier(reinterpret_cast<const std::uint8_t *>(ptr), len);
+
+    if (!verifier.VerifyBuffer<msgs::Message>(nullptr))
+        return nullptr;
+
+    return fb::GetRoot<msgs::Message>(ptr);
 }
 
 // ==========================================================
@@ -232,7 +259,7 @@ nplex::connection_s::connection_s(session_t *session, uv_stream_t *stream)
     if ((rc = uv_tcp_init(stream->loop, &m_tcp)) != 0)
         goto CTOR_ERR;
 
-    m_tcp.data = session;
+    m_tcp.data = this;
 
     if ((rc = uv_accept(stream, ::get_stream(&m_tcp))) != 0)
         goto CTOR_ERR;
@@ -247,8 +274,8 @@ nplex::connection_s::connection_s(session_t *session, uv_stream_t *stream)
         goto CTOR_ERR;
 
     m_addr = addr_t(addr_str);
-
-    m_stats.time0 = now();
+    m_session = session;
+    m_stats.since = now();
 
     return;
 
@@ -262,6 +289,17 @@ nplex::connection_s::~connection_s()
     assert(is_closed());
     assert(m_timer_keepalive == nullptr);
     assert(m_timer_disconnect == nullptr);
+    assert(m_timer_lag == nullptr);
+}
+
+bool nplex::connection_s::is_closed() const
+{
+    return uv_is_closing(::get_handle(&m_tcp));
+}
+
+std::size_t nplex::connection_s::write_queue_bytes() const
+{
+    return uv_stream_get_write_queue_size(::get_stream(&m_tcp));
 }
 
 void nplex::connection_s::disconnect(int rc)
@@ -269,23 +307,12 @@ void nplex::connection_s::disconnect(int rc)
     if (!m_error)
         m_error = rc;
 
-    m_stats.time1 = now();
-
-    if (m_timer_disconnect && !uv_is_closing(::get_handle(m_timer_disconnect))) {
-        uv_timer_stop(m_timer_disconnect);
-        uv_close(::get_handle(m_timer_disconnect), ::cb_close_timer);
-    }
-
-    if (m_timer_keepalive && !uv_is_closing(::get_handle(m_timer_keepalive))) {
-        uv_timer_stop(m_timer_keepalive);
-        uv_close(::get_handle(m_timer_keepalive), ::cb_close_timer);
-    }
+    remove_timer(m_timer_disconnect);
+    remove_timer(m_timer_keepalive);
+    remove_timer(m_timer_lag);
 
     if (!uv_is_closing(::get_handle(&m_tcp)))
         uv_close(::get_handle(&m_tcp), ::cb_close_connection);
-
-    m_timer_disconnect = nullptr;
-    m_timer_keepalive = nullptr;
 }
 
 void nplex::connection_s::shutdown(int rc)
@@ -301,51 +328,48 @@ void nplex::connection_s::shutdown(int rc)
     auto req = new uv_shutdown_t{};
     req->data = this;
 
-    int uvrc = uv_shutdown(req, ::get_stream(&m_tcp), ::cb_tcp_shutdown);
-    if (uvrc != 0) {
+    rc = uv_shutdown(req, ::get_stream(&m_tcp), ::cb_tcp_shutdown);
+
+    if (rc != 0)
+    {
         delete req;
-        if (uvrc == UV_EALREADY)
+
+        if (rc == UV_EALREADY)
             return;
-        disconnect(uvrc);
+
+        disconnect(rc);
     }
 }
 
-bool nplex::connection_s::is_closed() const
-{
-    return uv_is_closing(::get_handle(&m_tcp));
-}
-
-void nplex::connection_s::set_timer(uv_timer_t *&timer, std::uint32_t millis, uv_timer_cb timer_cb)
+void nplex::connection_s::create_timer(uv_timer_t *&timer)
 {
     int rc = 0;
 
-    if (millis == 0 && timer == nullptr)
+    if (timer != nullptr)
         return;
 
-    if (timer == nullptr)
+    timer = new uv_timer_t{};
+
+    if ((rc = uv_timer_init(m_tcp.loop, timer)) != 0)
     {
-        timer = new uv_timer_t{};
-
-        if ((rc = uv_timer_init(m_tcp.loop, timer)) != 0) {
-            delete timer;
-            timer = nullptr;
-            disconnect(rc);
-            return;
-        }
-
-        timer->data = this;
-    }
-
-    uv_timer_stop(timer);
-
-    if (millis == 0) {
-        uv_close(::get_handle(timer), ::cb_close_timer);
+        delete timer;
         timer = nullptr;
+        disconnect(rc);
         return;
     }
 
-    if ((rc = uv_timer_start(timer, timer_cb, millis, millis)) != 0)
-        disconnect(rc);
+    timer->data = this;
+}
+
+void nplex::connection_s::remove_timer(uv_timer_t *&timer)
+{
+    if (timer && !uv_is_closing(::get_handle(timer)))
+    {
+        uv_timer_stop(timer);
+        uv_close(::get_handle(timer), ::cb_close_timer);
+    }
+
+    timer = nullptr;
 }
 
 void nplex::connection_s::send(DetachedBuffer &&buf)
@@ -358,10 +382,23 @@ void nplex::connection_s::send(std::span<DetachedBuffer> msgs)
 {
     int rc = 0;
 
-    auto chunk = outgoing_network_frames_t::create(msgs);
+    auto chunk = outgoing_network_frames_t::create(msgs, m_tcp.loop);
 
     auto req = chunk->get_req();
     req->data = chunk;
+
+    if (!m_tail)
+    {
+        m_head = chunk;
+        m_tail = chunk;
+        start_timer_lag();
+    }
+    else
+    {
+        m_tail->set_next(chunk);
+        m_tail = chunk;
+        assert(!m_timer_lag || uv_is_active(::get_handle(m_timer_lag)));
+    }
 
     if ((rc = uv_write(req, ::get_stream(&m_tcp), chunk->get_bufs_ptr(), chunk->get_bufs_len(), ::cb_tcp_write)) != 0) {
         outgoing_network_frames_t::destroy(chunk);
@@ -369,68 +406,244 @@ void nplex::connection_s::send(std::span<DetachedBuffer> msgs)
         return;
     }
 
-    m_stats.unack_msgs += chunk->get_num_msgs();
-    m_stats.unack_bytes += chunk->get_total_length();
-
     if (m_timer_keepalive && uv_is_active(::get_handle(m_timer_keepalive)))
         uv_timer_again(m_timer_keepalive);
 }
 
-void nplex::connection_s::send_keepalive()
+
+void nplex::connection_s::start_timer_lag()
 {
-    if (m_stats.unack_msgs > 0)
+    if (!m_timer_lag || uv_is_closing(::get_handle(m_timer_lag)))
         return;
 
-    session()->send_keepalive();
+    uv_timer_stop(m_timer_lag);
+
+    if (!m_head)
+        return;
+
+    auto now = uv_now(m_tcp.loop);
+    assert(now >= m_head->get_created_at());
+    uint64_t elapsed = now - m_head->get_created_at();
+    uint64_t max_millis = m_params.lag_millis;
+
+    if (elapsed >= max_millis) {
+        on_lag_timeout();
+        return;
+    }
+
+    uint64_t millis = max_millis - elapsed;
+    int rc = uv_timer_start(m_timer_lag, cb_lag_timeout, millis, 0);
+
+    if (rc != 0)
+        disconnect(rc);
 }
 
-void nplex::connection_s::report_peer_activity()
+void nplex::connection_s::on_connection_lost_timeout()
+{
+    disconnect(ERR_CONNECTION_LOST);
+}
+
+void nplex::connection_s::on_keepalive_timeout()
+{
+    // Don't send keepalive if there are pending writes in the queue
+    if (write_queue_bytes())
+        return;
+
+    m_session->send_keepalive();
+}
+
+void nplex::connection_s::on_lag_timeout()
+{
+    m_session->process_delivery_lag();
+}
+
+void nplex::connection_s::on_peer_activity()
 {
     auto handle = ::get_handle(m_timer_disconnect);
 
-    if (handle && uv_is_active(handle) && !uv_is_closing(handle) && uv_timer_get_repeat(m_timer_disconnect))
+    if (handle && uv_is_active(handle) && !uv_is_closing(handle)) {
+        assert(uv_timer_get_repeat(m_timer_disconnect));
         uv_timer_again(m_timer_disconnect);
+    }
 }
 
-std::size_t nplex::connection_s::write_queue_bytes() const
+void nplex::connection_s::on_tcp_write(outgoing_network_frames_t *chunk, int status)
 {
-    return uv_stream_get_write_queue_size(::get_stream(&m_tcp));
+    outgoing_network_frames_deleter guard(chunk);
+
+    m_stats.sent_msgs += chunk->get_num_msgs();
+    m_stats.sent_bytes += chunk->get_total_length();
+
+    m_head = chunk->get_next();
+    if (!m_head)
+        m_tail = nullptr;
+
+    if (status < 0) {
+        disconnect(status);
+        return;
+    }
+
+    start_timer_lag();
+    on_peer_activity();
+
+    uint64_t now = uv_now(m_tcp.loop);
+    uint64_t millis = now - chunk->get_created_at();
+
+    for (size_t i = 0; i < chunk->get_num_msgs(); ++i)
+        m_session->process_delivered_msg(chunk->get_msg(i), millis);
+}
+
+void nplex::connection_s::on_tcp_alloc(uv_buf_t *buf)
+{
+    buf->base = m_input_buffer.data();
+    buf->len = m_input_buffer.size();
+}
+
+void nplex::connection_s::on_tcp_read(ssize_t nread, const uv_buf_t *buf)
+{
+    if (nread == 0)
+        return;
+
+    if (nread == UV_EOF || buf->base == nullptr) {
+        disconnect(ERR_CLOSED_BY_PEER);
+        return;
+    }
+
+    if (nread < 0) {
+        disconnect((int) nread);
+        return;
+    }
+
+    on_peer_activity();
+
+    m_input_msg.append(buf->base, static_cast<std::size_t>(nread));
+
+    if (m_params.input_queue_max_bytes && m_input_msg.size() > m_params.input_queue_max_bytes) {
+        disconnect(ERR_INPUT_OVERFLOW);
+        return;
+    }
+
+    while (true)
+    {
+        std::size_t consumed = 0;
+        const auto bytes_available = m_input_msg.size();
+
+        m_input_batch.clear();
+
+        while (consumed + sizeof(std::uint32_t) <= bytes_available)
+        {
+            const char *ptr = m_input_msg.data() + consumed;
+            std::uint32_t content_len = ntohl_ptr(ptr);
+            std::size_t frame_len = content_len + 2 * sizeof(std::uint32_t);
+
+            if ((bytes_available - consumed) < frame_len)
+                break;
+
+            auto msg = parse_network_frame(ptr, frame_len);
+
+            if (!msg) {
+                disconnect(ERR_MSG_ERROR);
+                return;
+            }
+
+            m_stats.recv_msgs++;
+            m_stats.recv_bytes += frame_len;
+            m_input_batch.push_back(msg);
+            consumed += frame_len;
+
+            if (m_input_batch.size() >= outgoing_network_frames_t::max_num_msgs)
+                break;
+        }
+
+        if (consumed == 0)
+            break;
+
+        assert(!m_input_batch.empty());
+        m_session->process_requests(m_input_batch);
+        m_input_batch.clear();
+
+        m_input_msg.erase(0, consumed);
+    }
+}
+
+void nplex::connection_s::on_tcp_shutdown(int status)
+{
+    LOG_TRACE("Shutdown connection");
+
+    if (status <= 0)
+        disconnect(status);
+}
+
+void nplex::connection_s::on_close()
+{
+    LOG_TRACE("Closing connection");
+
+    // There is no guarantee on timer destruction order
+    // In fact, they are destroyed after the session removal
+
+    m_timer_disconnect = nullptr;
+    m_timer_keepalive = nullptr;
+    m_timer_lag = nullptr;
+
+    m_session->release();
+}
+
+void nplex::connection_s::enable_keepalive()
+{
+    int rc = 0;
+    uint64_t millis = m_params.keepalive_millis;
+
+    if (!millis) {
+        remove_timer(m_timer_keepalive);
+        return;
+    }
+
+    create_timer(m_timer_keepalive);
+
+    if ((rc = uv_timer_start(m_timer_keepalive, cb_keepalive_timeout, millis, millis)) != 0)
+        disconnect(rc);
+}
+
+void nplex::connection_s::enable_connection_lost()
+{
+    int rc = 0;
+    double keepalive_millis = static_cast<double>(m_params.keepalive_millis);
+    uint64_t millis = static_cast<std::uint64_t>(keepalive_millis * m_params.timeout_factor);
+
+    if (!millis) {
+        remove_timer(m_timer_disconnect);
+        return;
+    }
+
+    create_timer(m_timer_disconnect);
+
+    if ((rc = uv_timer_start(m_timer_disconnect, cb_connection_lost_timeout, millis, millis)) != 0)
+        disconnect(rc);
+}
+
+void nplex::connection_s::enable_lag_detection()
+{
+    uint64_t millis = m_params.lag_millis;
+
+    if (!millis) {
+        remove_timer(m_timer_lag);
+        return;
+    }
+
+    create_timer(m_timer_lag);
+    start_timer_lag();
 }
 
 // ==========================================================
 // connection_t methods
 // ==========================================================
 
-void nplex::connection_t::config(const connection_params_t &params)
+void nplex::connection_t::config(const connection_params_t &params_)
 {
-    assert(params.timeout_factor >= 1.0f);
-    m_params = params;
-}
+    assert(params_.timeout_factor >= 1.0f);
+    m_params = params_;
 
-void nplex::connection_t::enable_keepalive()
-{
-    set_timer(m_timer_keepalive, m_params.keepalive_millis, [](auto timer) {
-        static_cast<connection_s *>(timer->data)->send_keepalive();
-        uv_timer_again(timer);
-    });
-}
-
-void nplex::connection_t::disable_keepalive()
-{
-    set_timer(m_timer_keepalive, 0, nullptr);
-}
-
-void nplex::connection_t::enable_connection_lost()
-{
-    auto keepalive_millis = static_cast<double>(m_params.keepalive_millis);
-    auto millis = static_cast<std::uint32_t>(keepalive_millis * m_params.timeout_factor);
-
-    set_timer(m_timer_disconnect, millis, [](auto timer) {
-        static_cast<connection_s *>(timer->data)->disconnect(ERR_CONNECTION_LOST);
-    });
-}
-
-void nplex::connection_t::disable_connection_lost()
-{
-    set_timer(m_timer_disconnect, 0, nullptr);
+    enable_connection_lost();
+    enable_lag_detection();
+    enable_keepalive();
 }
