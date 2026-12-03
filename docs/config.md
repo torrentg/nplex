@@ -41,7 +41,6 @@ Default values applied to all users unless overridden in their individual sectio
 | `can-monitor` | `false` | Allows monitoring events from other sessions. |
 | `max-connections` | `5` | Maximum number of concurrent connections for the user (0 for unlimited). |
 | `keepalive-millis` | `3000` | Maximum idle time before sending a keepalive, in milliseconds (0 to disable). |
-| `timeout-factor` | `3.0` | Connection is considered lost if no keepalive is received within keepalive_millis × timeout_factor. |
 | `output-queue-max-bytes` | `50MB` | Recommended maximum output queue size in bytes (0 for unlimited). |
 | `lag-millis` | `30000` | Maximum output message lag in milliseconds (0 for unlimited). |
 | `lag-policy` | `resync` | Policy applied when an output queue limit is exceeded (disconnect\|resync). |
@@ -60,7 +59,6 @@ User parameters inherit from `[user-defaults]` and can be overridden individuall
 | `can-monitor` | inherited | Override default monitoring permission. |
 | `max-connections` | inherited | Override default max connections. |
 | `keepalive-millis` | inherited | Override default keepalive interval. |
-| `timeout-factor` | inherited | Override default timeout factor. |
 | `output-queue-max-bytes` | inherited | Override default maximum output queue size in bytes. |
 | `lag-millis` | inherited | Override default maximum output message lag in milliseconds. |
 | `lag-policy` | inherited | Override default lag policy. |

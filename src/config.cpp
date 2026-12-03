@@ -38,7 +38,6 @@ static constexpr const char *USER_CAN_FORCE                             = "can-f
 static constexpr const char *USER_CAN_MONITOR                           = "can-monitor";
 static constexpr const char *USER_MAX_CONNECTIONS                       = "max-connections";
 static constexpr const char *USER_KEEPALIVE_MILLIS                      = "keepalive-millis";
-static constexpr const char *USER_TIMEOUT_FACTOR                        = "timeout-factor";
 static constexpr const char *USER_OUTPUT_QUEUE_MAX_BYTES                = "output-queue-max-bytes";
 static constexpr const char *USER_LAG_MILLIS                            = "lag-millis";
 static constexpr const char *USER_LAG_POLICY                            = "lag-policy";
@@ -48,29 +47,28 @@ static constexpr const char *USER_ACL                                   = "acl";
 static constexpr nplex::log_level_e DEFAULT_LOG_LEVEL                   = nplex::log_level_e::INFO;
 static constexpr bool          DEFAULT_FSYNC                            = false;
 static constexpr const char   *DEFAULT_NETWORK_ADDR                     = "localhost:14022";
-static constexpr std::uint32_t DEFAULT_MAX_SESSIONS                     = 64;
-static constexpr std::uint32_t DEFAULT_MSG_MAX_BYTES                    = 2 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_WRITE_QUEUE_MAX_ENTRIES          = 1000;
-static constexpr std::uint32_t DEFAULT_WRITE_QUEUE_MAX_BYTES            = 350 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_WRITE_FLUSH_MAX_ENTRIES          = 50;
-static constexpr std::uint32_t DEFAULT_WRITE_FLUSH_MAX_BYTES            = 25 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_TOMBSTONE_MAX_ENTRIES            = 1500;
-static constexpr std::uint32_t DEFAULT_TOMBSTONE_MAX_AGE                = 20000;
-static constexpr std::uint32_t DEFAULT_TOMBSTONE_MIN_AGE                = 5;
-static constexpr std::uint32_t DEFAULT_CACHE_MAX_ENTRIES                = 50000;
-static constexpr std::uint32_t DEFAULT_CACHE_MAX_BYTES                  = 500 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_JOURNAL_MAX_ENTRIES              = 100000;
-static constexpr std::uint32_t DEFAULT_JOURNAL_MAX_BYTES                = 100 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_SNAPSHOT_MAX_ENTRIES             = 50000;
-static constexpr std::uint32_t DEFAULT_SNAPSHOT_MAX_BYTES               = 50 * 1024 * 1024;
-static constexpr bool          DEFAULT_USER_ACTIVE                      = true;
-static constexpr bool          DEFAULT_USER_CAN_FORCE                   = false;
-static constexpr bool          DEFAULT_USER_CAN_MONITOR                 = false;
-static constexpr std::uint32_t DEFAULT_USER_MAX_CONNECTIONS             = 5;
-static constexpr std::uint32_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
-static constexpr float         DEFAULT_USER_TIMEOUT_FACTOR              = 3.0;
-static constexpr std::uint32_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES      = 50 * 1024 * 1024;
-static constexpr std::uint32_t DEFAULT_USER_LAG_MILLIS                  = 30000;
+static constexpr std::size_t DEFAULT_MAX_SESSIONS                       = 64;
+static constexpr std::size_t DEFAULT_MSG_MAX_BYTES                      = 2 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_WRITE_QUEUE_MAX_ENTRIES            = 1000;
+static constexpr std::size_t DEFAULT_WRITE_QUEUE_MAX_BYTES              = 350 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_WRITE_FLUSH_MAX_ENTRIES            = 50;
+static constexpr std::size_t DEFAULT_WRITE_FLUSH_MAX_BYTES              = 25 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_TOMBSTONE_MAX_ENTRIES              = 1500;
+static constexpr std::size_t DEFAULT_TOMBSTONE_MAX_AGE                  = 20000;
+static constexpr std::size_t DEFAULT_TOMBSTONE_MIN_AGE                  = 5;
+static constexpr std::size_t DEFAULT_CACHE_MAX_ENTRIES                  = 50000;
+static constexpr std::size_t DEFAULT_CACHE_MAX_BYTES                    = 500 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_JOURNAL_MAX_ENTRIES                = 100000;
+static constexpr std::size_t DEFAULT_JOURNAL_MAX_BYTES                  = 100 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_ENTRIES               = 50000;
+static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_BYTES                 = 50 * 1024 * 1024;
+static constexpr bool        DEFAULT_USER_ACTIVE                        = true;
+static constexpr bool        DEFAULT_USER_CAN_FORCE                     = false;
+static constexpr bool        DEFAULT_USER_CAN_MONITOR                   = false;
+static constexpr std::size_t DEFAULT_USER_MAX_CONNECTIONS               = 5;
+static constexpr std::uint64_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
+static constexpr std::size_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES        = 50 * 1024 * 1024;
+static constexpr std::uint64_t DEFAULT_USER_LAG_MILLIS                  = 30000;
 static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
 
 // Output queue policies
@@ -128,7 +126,7 @@ static T parse_float(const std::string_view &str)
     return num;
 }
 
-template<typename T = std::uint32_t>
+template<typename T = std::uint64_t>
 static T parse_uint(const std::string_view &str)
 {
     static_assert(std::is_unsigned_v<T>);
@@ -151,7 +149,7 @@ static T parse_uint(const std::string_view &str)
     return num;
 }
 
-template<typename T = std::uint32_t>
+template<typename T = std::uint64_t>
 static T parse_bytes(const std::string_view &str)
 {
     static_assert(std::is_integral_v<T>);
@@ -159,7 +157,7 @@ static T parse_bytes(const std::string_view &str)
     if (str.empty() || !isdigit(str[0]))
         throw nplex::nplex_exception("invalid bytes value({})", str);
 
-    double num = 0;
+    double num = 0.0;
 
     auto [ptr, ec] = std::from_chars(str.begin(), str.end(), num);
     if (ec != std::errc())
@@ -263,15 +261,11 @@ static void parse_section_user(nplex::user_t &user, const char *name, const char
     } else if (strcmp(name, USER_KEEPALIVE_MILLIS) == 0) {
         user.params.connection.keepalive_millis = parse_uint(value);
     } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_BYTES) == 0) {
-        user.params.connection.output_queue_max_bytes = parse_bytes<std::size_t>(value);
+        user.params.connection.output_queue_max_bytes = parse_bytes(value);
     } else if (strcmp(name, USER_LAG_MILLIS) == 0) {
         user.params.connection.lag_millis = parse_uint(value);
     } else if (strcmp(name, USER_LAG_POLICY) == 0) {
         user.params.connection.lag_policy = parse_lag_policy(value);
-    } else if (strcmp(name, USER_TIMEOUT_FACTOR) == 0) {
-        user.params.connection.timeout_factor = parse_float(value);
-        if (user.params.connection.timeout_factor != 0.0f && user.params.connection.timeout_factor <= 1.0f)
-            throw nplex::nplex_exception("invalid timeout factor ({})", value);
     } else if (strcmp(name, USER_ACL) == 0) {
         user.permissions.push_back(parse_acl(value));
     } else {
@@ -364,7 +358,6 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.default_user.params.can_monitor = DEFAULT_USER_CAN_MONITOR;
     cfg.default_user.params.max_connections = DEFAULT_USER_MAX_CONNECTIONS;
     cfg.default_user.params.connection.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
-    cfg.default_user.params.connection.timeout_factor = DEFAULT_USER_TIMEOUT_FACTOR;
     cfg.default_user.params.connection.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
     cfg.default_user.params.connection.lag_millis = DEFAULT_USER_LAG_MILLIS;
     cfg.default_user.params.connection.lag_policy = DEFAULT_USER_LAG_POLICY;
@@ -470,7 +463,6 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << USER_CAN_MONITOR << " = " << fmt::format("{}", default_user.params.can_monitor) << std::endl;
     ofs << USER_MAX_CONNECTIONS << " = " << default_user.params.max_connections << std::endl;
     ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.connection.keepalive_millis << std::endl;
-    ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", default_user.params.connection.timeout_factor) << std::endl;
     ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.output_queue_max_bytes) << std::endl;
     ofs << USER_LAG_MILLIS << " = " << default_user.params.connection.lag_millis << std::endl;
     ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.connection.lag_policy) << std::endl;
@@ -493,8 +485,6 @@ void nplex::config_t::save(const fs::path &filepath) const
             ofs << USER_MAX_CONNECTIONS << " = " << user.params.max_connections << std::endl;
         if (user.params.connection.keepalive_millis != default_user.params.connection.keepalive_millis)
             ofs << USER_KEEPALIVE_MILLIS << " = " << user.params.connection.keepalive_millis << std::endl;
-        if (user.params.connection.timeout_factor != default_user.params.connection.timeout_factor)
-            ofs << USER_TIMEOUT_FACTOR << " = " << fmt::format("{:.1f}", user.params.connection.timeout_factor) << std::endl;
         if (user.params.connection.output_queue_max_bytes != default_user.params.connection.output_queue_max_bytes)
             ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.output_queue_max_bytes) << std::endl;
         if (user.params.connection.lag_millis != default_user.params.connection.lag_millis)

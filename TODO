@@ -50,7 +50,6 @@
     * At snapshot catalog creation
 * Configuration review
   - output_queue_max_bytes = 0 means one-by-one
-  - review bytes type (uint34_t -> size_t)
 * read_updates_task_t
   - Add max_time to limit the duration of the task
 * create connection_test

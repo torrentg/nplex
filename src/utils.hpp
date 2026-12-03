@@ -112,7 +112,7 @@ std::string to_iso8601(millis_t ms_since_epoch);
 /**
  * Get the current UTC time in milliseconds since epoch.
  * 
- * @return millis_t Current UTC time in milliseconds since epoch.
+ * @return Current UTC time in milliseconds since epoch.
  */
 inline millis_t now() {
     return duration_cast<millis_t>(std::chrono::system_clock::now().time_since_epoch());
@@ -125,9 +125,9 @@ inline millis_t now() {
  * @param[in] len Length of the buffer.
  * @param[in] crc0 Initial CRC value.
  * 
- * @return uint32_t Calculated CRC32 checksum.
+ * @return Calculated CRC32 checksum.
  */
-uint32_t crc32(const char* buf, size_t len, uint32_t crc0 = 0);
+std::uint32_t crc32(const char* buf, std::size_t len, std::uint32_t crc0 = 0);
 
 /**
  * Serialize an ACL mode to a string.
@@ -140,7 +140,7 @@ uint32_t crc32(const char* buf, size_t len, uint32_t crc0 = 0);
  * 
  * @param[in] crud ACL mode.
  * 
- * @return std::string Serialized ACL mode.
+ * @return Serialized ACL mode.
  */
 std::string crud_to_string(std::uint8_t crud);
 
@@ -155,7 +155,7 @@ std::string crud_to_string(std::uint8_t crud);
  * 
  * @param[in] str String to parse.
  * 
- * @return std::uint8_t Parsed ACL mode.
+ * @return Parsed ACL mode.
  * 
  * @exception std::invalid_argument If the input string is not in the correct format.
  */

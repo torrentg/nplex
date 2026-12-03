@@ -9,11 +9,11 @@
 #include <cassert>
 
 // Maximum time (in millis) for a not logged user
-static constexpr std::uint32_t NO_USER_TIMEOUT = 5000;
+static constexpr std::uint64_t DEFAULT_KEEPALIVE = 5000;
 // Maximum number of incomming bytes for a not logged user
-static constexpr std::size_t NO_USER_INPUT_MAX_BYTES = 3 * 1024;
+static constexpr std::size_t DEFAULT_INPUT_MAX_BYTES = 3 * 1024;
 // Maximum % occupancy in output queue to restart a sync
-static constexpr std::uint32_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
+static constexpr std::size_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
 
 // ==========================================================
 // Internal (static) functions
@@ -41,9 +41,7 @@ static void trace_output_msg(const std::string &session_id, const DetachedBuffer
 // session_t methods
 // ==========================================================
 
-nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) : 
-    m_context{context}, 
-    m_con{this, stream}
+nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) : m_context{context}, m_con{this, stream}
 {
     assert(stream);
     assert(stream->loop);
@@ -52,9 +50,8 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) :
     m_id = m_con.addr().str();
 
     connection_params_t default_params = {
-        .keepalive_millis = NO_USER_TIMEOUT,
-        .timeout_factor = 1.0f,
-        .input_queue_max_bytes = NO_USER_INPUT_MAX_BYTES,
+        .keepalive_millis = DEFAULT_KEEPALIVE,
+        .input_queue_max_bytes = DEFAULT_INPUT_MAX_BYTES,
         .lag_millis = 0
     };
 
@@ -131,7 +128,7 @@ void nplex::session_t::flush_buffered_msgs()
     m_buffered_bytes = 0;
 }
 
-void nplex::session_t::process_delivered_msg([[maybe_unused]] const msgs::Message *msg, uint64_t millis)
+void nplex::session_t::process_delivered_msg([[maybe_unused]] const msgs::Message *msg, std::uint64_t millis)
 {
     auto lag_millis = m_con.params().lag_millis;
     bool has_lag = (lag_millis && millis >= m_con.params().lag_millis);
@@ -532,15 +529,15 @@ const char * nplex::session_t::strerror() const
     {
         case ERR_CLOSED_BY_LOCAL: return "closed by server";
         case ERR_CLOSED_BY_PEER: return "closed by peer";
+        case ERR_LOGIN_TIMEOUT: return "login timeout";
         case ERR_MSG_ERROR: return "invalid message";
         case ERR_MSG_UNEXPECTED: return "unexpected message";
-        case ERR_INPUT_OVERFLOW: return "input queue limit exceeded";
+        case ERR_INPUT_OVERFLOW: return "input buffer exceeded";
         case ERR_USR_NOT_FOUND: return "user not found";
         case ERR_USR_INVL_PWD: return "invalid password";
         case ERR_USR_MAX_CONN: return "maximum usr connections reached";
         case ERR_MAX_CONN: return "maximum total connections reached";
         case ERR_UNSUPPORTED_API: return "unsupported API version";
-        case ERR_CONNECTION_LOST: return "connection lost";
         case ERR_SLOW_CONSUMER: return "slow consumer";
         case ERR_DATA_RETRIEVAL: return "data retrieval error";
         default: return "unknown error";
@@ -552,6 +549,16 @@ void nplex::session_t::send_keepalive()
     if (is_closed())
         return;
 
+    if (!is_logged()) {
+        disconnect(ERR_LOGIN_TIMEOUT);
+        return;
+    }
+
+    // Don't send keepalive if there are pending writes in the queue
+    if (m_con.write_queue_bytes())
+        return;
+
+    // Send keepalive message
     rev_t crev = m_context->last_persisted_rev();
     send(create_keepalive_push(crev));
 }

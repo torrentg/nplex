@@ -1,7 +1,7 @@
 #include "user.hpp"
 #include "match.h"
 
-bool nplex::user_t::is_authorized(uint8_t mode, const char *key) const
+bool nplex::user_t::is_authorized(std::uint8_t mode, const char *key) const
 {
     if (!key || !mode)
         return false;

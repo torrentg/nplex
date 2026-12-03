@@ -44,7 +44,7 @@ static file_type_e detect_file_type(const fs::path &path)
     if (std::memcmp(header, SNAPSHOT_MAGIC.data(), sizeof(header)) == 0)
         return file_type_e::SNAPSHOT;
 
-    if (*reinterpret_cast<uint64_t *>(header) == LDB_DAT_MAGIC_NUMBER)
+    if (*reinterpret_cast<std::uint64_t *>(header) == LDB_DAT_MAGIC_NUMBER)
         return file_type_e::JOURNAL;
 
     return file_type_e::UNKNOWN;
@@ -71,20 +71,20 @@ static void dump_journal(const fs::path &path)
 
     std::vector<char> buf(BATCH_BYTES, 0);
     ldb_entry_t entries[BATCH_SIZE] = {};
-    uint64_t seq = range.first;
-    uint64_t to_seq = range.second;
+    auto seq = range.first;
+    auto to_seq = range.second;
 
     while (seq <= to_seq)
     {
-        size_t want = std::min(BATCH_SIZE, static_cast<size_t>(to_seq - seq + 1ULL));
-        size_t num = 0;
+        std::size_t want = std::min(BATCH_SIZE, static_cast<std::size_t>(to_seq - seq + 1ULL));
+        std::size_t num = 0;
 
         int rc = journal->read(seq, entries, want, buf.data(), buf.size(), &num);
 
         if (rc != LDB_OK && rc != LDB_ERR_NOT_FOUND)
             throw nplex::nplex_exception("error reading journal: {}", ldb_strerror(rc));
 
-        for (size_t i = 0; i < num; ++i) {
+        for (std::size_t i = 0; i < num; ++i) {
             auto json = nplex::update_to_json(static_cast<const char *>(entries[i].data), entries[i].data_len);
             printf("%s\n", json.c_str());
         }
@@ -97,8 +97,8 @@ static void dump_journal(const fs::path &path)
                 return;
 
             // case: buffer too short
-            size_t need = static_cast<size_t>(entries[num].data_len) + 32;
-            size_t new_size = buf.size();
+            std::size_t need = static_cast<std::size_t>(entries[num].data_len) + 32;
+            std::size_t new_size = buf.size();
 
             while (new_size < need)
                 new_size *= BATCH_FACTOR;

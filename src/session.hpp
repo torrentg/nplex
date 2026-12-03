@@ -22,7 +22,7 @@ class session_t : public std::enable_shared_from_this<session_t>
   public:
 
     // Internal types
-    enum class status_e : uint8_t {
+    enum class status_e : std::uint8_t {
         INITIALIZING,
         CONNECTED,
         SYNCHRONIZING,
@@ -54,7 +54,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     void shutdown(int rc);
     void disconnect(int rc);
     void process_delivery_lag();
-    void process_delivered_msg(const msgs::Message *msg, uint64_t millis);
+    void process_delivered_msg(const msgs::Message *msg, std::uint64_t millis);
     void process_requests(std::span<const msgs::Message *> msgs);
     void push_updates(std::span<const update_t> updates, bool syncing = false);
     void push_session(const std::shared_ptr<session_t> &session);

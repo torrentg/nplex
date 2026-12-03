@@ -67,7 +67,7 @@ struct context_t : public std::enable_shared_from_this<context_t>
     context_params_t m_params;                              // Context parameters (network + snapshot)
     session_set_t m_sessions;                               // Set of current sessions
     user_map_t m_users;                                     // Users in config file (pwd, permissions, etc)
-    std::uint32_t m_num_running_tasks = 0;                  // Number of running tasks
+    std::size_t m_num_running_tasks = 0;                    // Number of running tasks
     bool m_running = false;                                 // Event loop is running and nplex is operational
     rev_t m_rev_0 = 0;                                      // Minimum revision available
     rev_t m_rev_w = 0;                                      // Last revision written to storage 

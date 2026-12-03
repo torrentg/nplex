@@ -46,7 +46,7 @@ void nplex::save_snapshot_task_t::run()
 // read_updates_task_t methods
 // ==========================================================
 
-nplex::read_updates_task_t::read_updates_task_t(rev_t rev_, user_ptr user_, storage_ptr storage_, std::uint32_t msg_max_bytes_, std::uint32_t max_total_bytes_)
+nplex::read_updates_task_t::read_updates_task_t(rev_t rev_, user_ptr user_, storage_ptr storage_, std::size_t msg_max_bytes_, std::size_t max_total_bytes_)
     : task_t(), rev(rev_), user(std::move(user_)), storage(std::move(storage_)), msg_max_bytes(msg_max_bytes_), max_total_bytes(max_total_bytes_)
 {
     LOG_TRACE("Launching read_updates_task: rev={}, user={}, msg_max_bytes={}, max_total_bytes={}", 

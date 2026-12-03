@@ -21,7 +21,7 @@ class snapshot_response_builder_t
     snapshot_response_builder_t();
 
     void set_snapshot(const snapshot_t &snapshot, const user_ptr &user = nullptr);
-    DetachedBuffer finish(uint64_t cid, rev_t crev, rev_t rev0);
+    DetachedBuffer finish(std::uint64_t cid, rev_t crev, rev_t rev0);
 
   private:
     FlatBufferBuilder m_builder;
@@ -45,7 +45,7 @@ struct updates_push_builder_t
     bool empty() const { return m_updates.empty(); }
     bool append(const update_t &update);
     bool append(const msgs::Update *update);
-    DetachedBuffer finish(uint64_t cid, rev_t crev, bool force = false);
+    DetachedBuffer finish(std::uint64_t cid, rev_t crev, bool force = false);
 
   private:
     user_ptr m_user;
@@ -63,7 +63,7 @@ struct sessions_response_builder_t
 {
   public:
     bool append(const session_ptr &session);
-    DetachedBuffer finish(uint64_t cid, rev_t crev);
+    DetachedBuffer finish(std::uint64_t cid, rev_t crev);
 
   private:
     FlatBufferBuilder m_builder;

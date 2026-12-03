@@ -18,8 +18,8 @@ constexpr std::string MAGIC_BYTES = "NPLEXLOG";
 
 struct journal_meta_t
 {
-    uint8_t  magic[8];
-    uint32_t schema1_hash;
+    std::uint8_t  magic[8];
+    std::uint32_t schema1_hash;
 
     journal_meta_t() : schema1_hash(SCHEMA1_HASH) {
         std::memcpy(magic, MAGIC_BYTES.data(), sizeof(magic));
@@ -60,9 +60,9 @@ void check_journal_metadata(const std::shared_ptr<ldb::journal_t> &journal)
         throw nplex::nplex_exception("Invalid journal (schema1 mismatch)");
 }
 
-size_t next_pow2(size_t n)
+size_t next_pow2(std::size_t n)
 {
-    static_assert(sizeof(size_t) == 8);
+    static_assert(sizeof(std::size_t) == 8);
 
     if (n == 0)
         return 1;
@@ -210,7 +210,7 @@ nplex::read_journal_result_t nplex::read_journal(const journal_ptr &journal, rev
                 break;
 
             // Case: buffer too short
-            size_t need = entries[num_reads].data_len + 32;
+            std::size_t need = entries[num_reads].data_len + 32;
 
             if (need > arena.size())
                 arena.resize(::next_pow2(need), 0);

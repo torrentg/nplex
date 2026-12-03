@@ -28,8 +28,8 @@ class writer_thread_t
     writer_thread_t & operator=(const writer_thread_t &) = delete;
 
     void set_persister(const updates_persister_ptr &persister);
-    void set_queue_limits(std::uint32_t max_entries, std::uint32_t max_bytes);
-    void set_flush_limits(std::uint32_t max_entries, std::uint32_t max_bytes);
+    void set_queue_limits(std::size_t max_entries, std::size_t max_bytes);
+    void set_flush_limits(std::size_t max_entries, std::size_t max_bytes);
     void set_result_callback(result_callback_f &&result_cb);
     void set_error_callback(error_callback_f &&error_cb);
 
@@ -93,10 +93,10 @@ class writer_thread_t
     result_callback_f m_result_cb;                  // Callback invoked on each write completion
     error_callback_f m_error_cb;                    // Callback invoked on exception
 
-    std::uint32_t m_write_queue_max_entries = UINT32_MAX;
-    std::uint32_t m_write_queue_max_bytes = UINT32_MAX;
-    std::uint32_t m_flush_max_entries = UINT32_MAX;
-    std::uint32_t m_flush_max_bytes = UINT32_MAX;
+    std::size_t m_write_queue_max_entries = SIZE_MAX;
+    std::size_t m_write_queue_max_bytes = SIZE_MAX;
+    std::size_t m_flush_max_entries = SIZE_MAX;
+    std::size_t m_flush_max_bytes = SIZE_MAX;
 
     /**
      * Main function executed by the writer thread.

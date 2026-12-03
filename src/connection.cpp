@@ -30,7 +30,7 @@ struct outgoing_network_frames_deleter
     outgoing_network_frames_deleter & operator=(const outgoing_network_frames_deleter &) = delete;
 };
 
-static int get_peeraddr(const uv_tcp_t *con, char *str, size_t len)
+static int get_peeraddr(const uv_tcp_t *con, char *str, std::size_t len)
 {
     int rc = 0;
     sockaddr_storage sa = {};
@@ -47,14 +47,14 @@ static int get_peeraddr(const uv_tcp_t *con, char *str, size_t len)
 
     if (family == AF_INET) {
         auto *addr_in = reinterpret_cast<const sockaddr_in *>(&sa);
-        const uint16_t port = ntohs(addr_in->sin_port);
+        auto port = ntohs(addr_in->sin_port);
         std::snprintf(str, len, "%s:%hu", ip, port);
         return 0;
     }
 
     if (family == AF_INET6) {
         auto *addr_in6 = reinterpret_cast<const sockaddr_in6 *>(&sa);
-        const uint16_t port = ntohs(addr_in6->sin6_port);
+        auto port = ntohs(addr_in6->sin6_port);
         std::snprintf(str, len, "[%s]:%hu", ip, port);
         return 0;
     }
@@ -62,7 +62,7 @@ static int get_peeraddr(const uv_tcp_t *con, char *str, size_t len)
     return UV_EAI_FAMILY;
 }
 
-static void cb_tcp_alloc(uv_handle_t *handle, size_t suggested_size, uv_buf_t *buf)
+static void cb_tcp_alloc(uv_handle_t *handle, std::size_t suggested_size, uv_buf_t *buf)
 {
     UNUSED(suggested_size);
     auto obj = reinterpret_cast<nplex::connection_s *>(handle->data);
@@ -107,13 +107,6 @@ static void cb_keepalive_timeout(uv_timer_t* timer)
     obj->on_keepalive_timeout();
 }
 
-static void cb_connection_lost_timeout(uv_timer_t* timer)
-{
-    auto obj = static_cast<nplex::connection_s *>(timer->data);
-    assert(obj);
-    obj->on_connection_lost_timeout();
-}
-
 static void cb_lag_timeout(uv_timer_t* timer)
 {
     auto obj = static_cast<nplex::connection_s *>(timer->data);
@@ -135,9 +128,9 @@ nplex::outgoing_network_frames_t * nplex::outgoing_network_frames_t::create(std:
     if (msgs.empty() || msgs.size() > max_num_msgs)
         throw std::invalid_argument("invalid number of messages");
 
-    size_t total_length = 0;
-    size_t num_msgs = msgs.size();
-    size_t allocation_size = sizeof(outgoing_network_frames_t) + num_msgs * (2 * sizeof(uv_buf_t) + sizeof(values_t));
+    std::size_t total_length = 0;
+    std::size_t num_msgs = msgs.size();
+    std::size_t allocation_size = sizeof(outgoing_network_frames_t) + num_msgs * (2 * sizeof(uv_buf_t) + sizeof(values_t));
 
     char *ptr = static_cast<char *>(::operator new(allocation_size));
 
@@ -145,7 +138,7 @@ nplex::outgoing_network_frames_t * nplex::outgoing_network_frames_t::create(std:
     uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
     values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
 
-    for (size_t i = 0; i < num_msgs; ++i)
+    for (std::size_t i = 0; i < num_msgs; ++i)
     {
         auto &content = msgs[i];
         if (content.size() > UINT32_MAX) {
@@ -153,31 +146,33 @@ nplex::outgoing_network_frames_t * nplex::outgoing_network_frames_t::create(std:
             throw std::overflow_error("Message content exceeds maximum allowed size");
         }
 
+        // Writes the content length
         std::uint32_t content_len = static_cast<std::uint32_t>(content.size());
-        std::uint32_t frame_len = content_len + 2 * sizeof(std::uint32_t);
-        std::uint32_t checksum = 0;
-
         values_ptr[i].len = htonl(content_len);
-        total_length += frame_len;
+        total_length += content_len + 2 * sizeof(std::uint32_t);
 
+        // Moves the content
         new (&values_ptr[i].content) DetachedBuffer();
         values_ptr[i].content = std::move(content);
 
+        // Computes the checksum
+        std::uint32_t checksum = 0;
         checksum = crc32(reinterpret_cast<const char *>(values_ptr[i].content.data()), content_len);
         values_ptr[i].checksum = htonl(checksum);
 
+        // Fills the buffers
         buf_ptr[2 * i + 0] = uv_buf_t{.base = reinterpret_cast<char *>(&values_ptr[i].len), .len = 2 * sizeof(std::uint32_t)};
         buf_ptr[2 * i + 1] = uv_buf_t{.base = reinterpret_cast<char *>(values_ptr[i].content.data()), .len = content_len};
     }
 
-    ret->num_msgs = static_cast<std::uint32_t>(num_msgs);
+    ret->num_msgs = num_msgs;
 
     if (total_length > UINT32_MAX) {
         destroy(ret);
         throw std::overflow_error("Total message length exceeds maximum allowed size");
     }
 
-    ret->total_length = static_cast<std::uint32_t>(total_length);
+    ret->total_length = total_length;
     ret->created_at = uv_now(loop);
     ret->next = nullptr;
 
@@ -203,10 +198,10 @@ nplex::outgoing_network_frames_t::~outgoing_network_frames_t()
     uv_buf_t *buf_ptr = reinterpret_cast<uv_buf_t *>(ptr + sizeof(outgoing_network_frames_t));
     values_t *values_ptr = reinterpret_cast<values_t *>(ptr + sizeof(outgoing_network_frames_t) + num_msgs * 2 * sizeof(uv_buf_t));
 
-    for (size_t i = 0; i < 2 * num_msgs; ++i)
+    for (std::size_t i = 0; i < 2 * num_msgs; ++i)
         buf_ptr[i].~uv_buf_t();
 
-    for (size_t i = 0; i < num_msgs; ++i)
+    for (std::size_t i = 0; i < num_msgs; ++i)
         values_ptr[i].~values_t();
 }
 
@@ -214,7 +209,7 @@ nplex::outgoing_network_frames_t::~outgoing_network_frames_t()
 // nplex functions
 // ==========================================================
 
-const nplex::msgs::Message * nplex::parse_network_frame(const char *ptr, size_t len)
+const nplex::msgs::Message * nplex::parse_network_frame(const char *ptr, std::size_t len)
 {
     if (len <= 2 * sizeof(std::uint32_t))
         return nullptr;
@@ -288,7 +283,6 @@ nplex::connection_s::~connection_s()
 {
     assert(is_closed());
     assert(m_timer_keepalive == nullptr);
-    assert(m_timer_disconnect == nullptr);
     assert(m_timer_lag == nullptr);
 }
 
@@ -307,7 +301,6 @@ void nplex::connection_s::disconnect(int rc)
     if (!m_error)
         m_error = rc;
 
-    remove_timer(m_timer_disconnect);
     remove_timer(m_timer_keepalive);
     remove_timer(m_timer_lag);
 
@@ -410,7 +403,6 @@ void nplex::connection_s::send(std::span<DetachedBuffer> msgs)
         uv_timer_again(m_timer_keepalive);
 }
 
-
 void nplex::connection_s::start_timer_lag()
 {
     if (!m_timer_lag || uv_is_closing(::get_handle(m_timer_lag)))
@@ -423,48 +415,29 @@ void nplex::connection_s::start_timer_lag()
 
     auto now = uv_now(m_tcp.loop);
     assert(now >= m_head->get_created_at());
-    uint64_t elapsed = now - m_head->get_created_at();
-    uint64_t max_millis = m_params.lag_millis;
+    auto elapsed = now - m_head->get_created_at();
+    auto max_millis = m_params.lag_millis;
 
     if (elapsed >= max_millis) {
         on_lag_timeout();
         return;
     }
 
-    uint64_t millis = max_millis - elapsed;
+    auto millis = max_millis - elapsed;
     int rc = uv_timer_start(m_timer_lag, cb_lag_timeout, millis, 0);
 
     if (rc != 0)
         disconnect(rc);
 }
 
-void nplex::connection_s::on_connection_lost_timeout()
-{
-    disconnect(ERR_CONNECTION_LOST);
-}
-
 void nplex::connection_s::on_keepalive_timeout()
 {
-    // Don't send keepalive if there are pending writes in the queue
-    if (write_queue_bytes())
-        return;
-
     m_session->send_keepalive();
 }
 
 void nplex::connection_s::on_lag_timeout()
 {
     m_session->process_delivery_lag();
-}
-
-void nplex::connection_s::on_peer_activity()
-{
-    auto handle = ::get_handle(m_timer_disconnect);
-
-    if (handle && uv_is_active(handle) && !uv_is_closing(handle)) {
-        assert(uv_timer_get_repeat(m_timer_disconnect));
-        uv_timer_again(m_timer_disconnect);
-    }
 }
 
 void nplex::connection_s::on_tcp_write(outgoing_network_frames_t *chunk, int status)
@@ -484,12 +457,11 @@ void nplex::connection_s::on_tcp_write(outgoing_network_frames_t *chunk, int sta
     }
 
     start_timer_lag();
-    on_peer_activity();
 
-    uint64_t now = uv_now(m_tcp.loop);
-    uint64_t millis = now - chunk->get_created_at();
+    auto now = uv_now(m_tcp.loop);
+    auto millis = now - chunk->get_created_at();
 
-    for (size_t i = 0; i < chunk->get_num_msgs(); ++i)
+    for (std::size_t i = 0; i < chunk->get_num_msgs(); ++i)
         m_session->process_delivered_msg(chunk->get_msg(i), millis);
 }
 
@@ -513,8 +485,6 @@ void nplex::connection_s::on_tcp_read(ssize_t nread, const uv_buf_t *buf)
         disconnect((int) nread);
         return;
     }
-
-    on_peer_activity();
 
     m_input_msg.append(buf->base, static_cast<std::size_t>(nread));
 
@@ -581,7 +551,6 @@ void nplex::connection_s::on_close()
     // There is no guarantee on timer destruction order
     // In fact, they are destroyed after the session removal
 
-    m_timer_disconnect = nullptr;
     m_timer_keepalive = nullptr;
     m_timer_lag = nullptr;
 
@@ -591,7 +560,7 @@ void nplex::connection_s::on_close()
 void nplex::connection_s::enable_keepalive()
 {
     int rc = 0;
-    uint64_t millis = m_params.keepalive_millis;
+    auto millis = m_params.keepalive_millis;
 
     if (!millis) {
         remove_timer(m_timer_keepalive);
@@ -604,26 +573,9 @@ void nplex::connection_s::enable_keepalive()
         disconnect(rc);
 }
 
-void nplex::connection_s::enable_connection_lost()
-{
-    int rc = 0;
-    double keepalive_millis = static_cast<double>(m_params.keepalive_millis);
-    uint64_t millis = static_cast<std::uint64_t>(keepalive_millis * m_params.timeout_factor);
-
-    if (!millis) {
-        remove_timer(m_timer_disconnect);
-        return;
-    }
-
-    create_timer(m_timer_disconnect);
-
-    if ((rc = uv_timer_start(m_timer_disconnect, cb_connection_lost_timeout, millis, millis)) != 0)
-        disconnect(rc);
-}
-
 void nplex::connection_s::enable_lag_detection()
 {
-    uint64_t millis = m_params.lag_millis;
+    auto millis = m_params.lag_millis;
 
     if (!millis) {
         remove_timer(m_timer_lag);
@@ -640,10 +592,8 @@ void nplex::connection_s::enable_lag_detection()
 
 void nplex::connection_t::config(const connection_params_t &params_)
 {
-    assert(params_.timeout_factor >= 1.0f);
     m_params = params_;
 
-    enable_connection_lost();
-    enable_lag_detection();
     enable_keepalive();
+    enable_lag_detection();
 }

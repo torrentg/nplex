@@ -16,7 +16,7 @@ struct user_t
     username_t name;                        // User name.
     std::string password;                   // User password.
     std::vector<acl_t> permissions;         // List of permissions.
-    std::uint32_t num_connections = 0;      // Number of active connections.
+    std::size_t num_connections = 0;        // Number of active connections.
     user_params_t params;                   // User parameters.
 
     /**
@@ -34,7 +34,7 @@ struct user_t
      * @return true  = authorized to perform all requested operations,
      *         false = not authorized for at least one of them.
      */
-    bool is_authorized(uint8_t mode, const char *key) const;
+    bool is_authorized(std::uint8_t mode, const char *key) const;
 };
 
 using user_ptr = std::shared_ptr<user_t>;

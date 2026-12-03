@@ -12,7 +12,7 @@ struct snapshot_file_t
     snapshot_file_t(const std::filesystem::path &filepath);
 
     std::string file_name;                          // Name of the snapshot file.
-    size_t file_size = 0;                           // Size of the snapshot file in bytes (used to detect file changes).
+    std::size_t file_size = 0;                      // Size of the snapshot file in bytes (used to detect file changes).
     std::filesystem::file_time_type last_write;     // Last write time of the snapshot file (used to detect file changes).
     rev_t rev = 0;                                  // Snapshot revision.
     millis_t timestamp = millis_t{0};               // Snapshot timestamp.

@@ -93,7 +93,7 @@ static void to_json(const KeyValue *kv, std::string &out)
     }
 
     const char *content = reinterpret_cast<const char *>(kv->value()->data());
-    size_t length = kv->value()->size();
+    std::size_t length = kv->value()->size();
     bool is_utf8 = (content && !utf8nvalid(reinterpret_cast<const utf8_int8_t *>(content), length));
 
     out += "{";
@@ -231,7 +231,7 @@ static void to_json(const Snapshot *snp, std::string &out)
     out += "}";
 }
 
-std::string nplex::update_to_json(const char *data, size_t len)
+std::string nplex::update_to_json(const char *data, std::size_t len)
 {
     assert(data);
     assert(len > 0);
@@ -253,7 +253,7 @@ std::string nplex::update_to_json(const char *data, size_t len)
     return str;
 }
 
-std::string nplex::snapshot_to_json(const char *data, size_t len)
+std::string nplex::snapshot_to_json(const char *data, std::size_t len)
 {
     assert(data);
     assert(len > 0);

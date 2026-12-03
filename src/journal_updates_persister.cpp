@@ -173,7 +173,7 @@ std::pair<std::span<nplex::updates_persister_t::update_entry_t>, bool> nplex::jo
 
     auto journal_entries = (journal_range.second == 0 ? 0 : journal_range.second - journal_range.first + 1);
 
-    for (size_t i = 0; i < entries.size(); ++i)
+    for (std::size_t i = 0; i < entries.size(); ++i)
     {
         if (rotate_rev != 0 && entries[i].seqnum >= rotate_rev) {
             m_rotate_rev = 0;

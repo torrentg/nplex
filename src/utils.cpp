@@ -106,7 +106,7 @@ std::string nplex::to_iso8601(millis_t ms_since_epoch)
  * License: MIT or zlib licensed
  */
 __attribute__((target("sse4.2,pclmul")))
-uint32_t nplex::crc32(const char* buf, size_t len, uint32_t crc0)
+std::uint32_t nplex::crc32(const char *buf, std::size_t len, std::uint32_t crc0)
 {
     if (buf == NULL || len == 0)
         return crc0;
@@ -117,7 +117,7 @@ uint32_t nplex::crc32(const char* buf, size_t len, uint32_t crc0)
         crc0 = _mm_crc32_u8(crc0, static_cast<unsigned char>(*buf++));
 
     for (; len >= 8; buf += 8, len -= 8)
-        crc0 =  static_cast<uint32_t>(_mm_crc32_u64(crc0, *(const uint64_t*)buf));
+        crc0 =  static_cast<std::uint32_t>(_mm_crc32_u64(crc0, *reinterpret_cast<const std::uint64_t *>(buf)));
 
     for (; len; --len)
         crc0 = _mm_crc32_u8(crc0, static_cast<unsigned char>(*buf++));

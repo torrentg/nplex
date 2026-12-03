@@ -20,7 +20,7 @@ namespace nplex {
  * 
  * @return A string containing the JSON representation of the update.
  */
-std::string update_to_json(const char *data, size_t len);
+std::string update_to_json(const char *data, std::size_t len);
 
 /**
  * Prints a snapshot in JSON format.
@@ -29,6 +29,6 @@ std::string update_to_json(const char *data, size_t len);
  * @param[in] len Length of the snapshot data.
  * @return A string containing the JSON representation of the snapshot.
  */
-std::string snapshot_to_json(const char *data, size_t len);
+std::string snapshot_to_json(const char *data, std::size_t len);
 
 } // namespace nplex

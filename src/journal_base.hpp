@@ -17,7 +17,7 @@ using journal_ptr = std::shared_ptr<ldb::journal_t>;
 struct journal_file_t
 {
     std::string file_name;                          // Name of the journal file.
-    size_t file_size = 0;                           // Size of the journal file in bytes (used to detect file changes).
+    std::size_t file_size = 0;                      // Size of the journal file in bytes (used to detect file changes).
     std::filesystem::file_time_type last_write;     // Last write time of the journal file (used to detect file changes).
     millis_t last_read = millis_t{0};               // Last read time of the journal file (used to release journal_ptr).
     journal_ptr journal;                            // Pointer to the loaded journal object.

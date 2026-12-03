@@ -61,13 +61,13 @@ class outgoing_network_frames_t
     // Destructor
     ~outgoing_network_frames_t();
 
-    constexpr static size_t max_num_msgs = 128;     // Max iovec supported by kernel is 1024, each msg is 2 iovecs
+    constexpr static std::size_t max_num_msgs = 128;     // Max iovec supported by kernel is 1024, each msg is 2 iovecs
     uv_write_t *get_req() { return &write_req; }
     const uv_buf_t * get_bufs_ptr() const { return reinterpret_cast<const uv_buf_t *>(this + 1); }
-    unsigned int get_bufs_len() const { return (num_msgs * 2); }
-    size_t get_total_length() const { return total_length; }
-    size_t get_num_msgs() const { return num_msgs; }
-    const msgs::Message * get_msg(size_t idx) const { return fb::GetRoot<nplex::msgs::Message>(get_bufs_ptr()[idx * 2 + 1].base); }
+    std::size_t get_bufs_len() const { return (num_msgs * 2); }
+    std::size_t get_total_length() const { return total_length; }
+    std::size_t get_num_msgs() const { return num_msgs; }
+    const msgs::Message * get_msg(std::size_t idx) const { return fb::GetRoot<nplex::msgs::Message>(get_bufs_ptr()[idx * 2 + 1].base); }
     std::uint64_t get_created_at() const { return created_at; }
     void set_created_at(std::uint64_t ts) { created_at = ts; }
     outgoing_network_frames_t * get_next() const { return next; }
@@ -82,8 +82,8 @@ class outgoing_network_frames_t
     };
 
     uv_write_t write_req;                           // Write request object
-    std::uint32_t num_msgs = 0;                     // Number of messages in the batch
-    std::uint32_t total_length = 0;                 // Total length (sum of serialized data)
+    std::size_t num_msgs = 0;                       // Number of messages in the batch
+    std::size_t total_length = 0;                   // Total length (sum of serialized data)
     std::uint64_t created_at = 0;                   // Creation timestamp (millis)
     outgoing_network_frames_t *next = nullptr;      // Pointer to next frame in the linked list
     // uv_buf_t[2 * num_msgs]                       // Memory allocated by create()
@@ -103,7 +103,7 @@ class outgoing_network_frames_t
  * @return The message or 
  *         nullptr on error.
  */
-const msgs::Message * parse_network_frame(const char *ptr, size_t len);
+const msgs::Message * parse_network_frame(const char *ptr, std::size_t len);
 
 struct connection_stats_t
 {
@@ -138,10 +138,8 @@ struct connection_s
     std::size_t write_queue_bytes() const;
 
     // Methods called by libuv callbacks
-    void on_peer_activity();
-    void on_connection_lost_timeout();
-    void on_keepalive_timeout();
     void on_lag_timeout();
+    void on_keepalive_timeout();
     void on_tcp_alloc(uv_buf_t *buf);
     void on_tcp_read(ssize_t nread, const uv_buf_t *buf);
     void on_tcp_write(outgoing_network_frames_t *chunk, int status);
@@ -153,7 +151,6 @@ struct connection_s
     uv_tcp_t m_tcp = {};                                // Libuv tcp handle (must be first)
     addr_t m_addr;                                      // Peer address
     session_t *m_session = nullptr;                     // Associated session
-    uv_timer_t *m_timer_disconnect = nullptr;           // Connection-lost timer
     uv_timer_t *m_timer_keepalive = nullptr;            // Next keepalive timer
     uv_timer_t *m_timer_lag = nullptr;                  // Message delivery timer
     std::array<char, UINT16_MAX> m_input_buffer = {0};  // Input buffer used by read()
@@ -173,7 +170,6 @@ struct connection_s
     void remove_timer(uv_timer_t *&timer);
     void start_timer_lag();
     void enable_keepalive();
-    void enable_connection_lost();
     void enable_lag_detection();
 };
 
@@ -188,7 +184,6 @@ struct connection_s
  * Main dutties are:
  * - Manage libuv resources
  * - Keep the connection alive (keepalive)
- * - Disconnect on peer inactivity (connection lost)
  * - Notifying about delivery lag (if any)
  * - Send messages
  * - Receive messages

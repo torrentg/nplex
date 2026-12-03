@@ -292,7 +292,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
             key_t key = (it != m_data.end() ? it->first : key_t{keyval->key()->string_view()});
             auto value = ::create_value(keyval->value());
 
-            upd.upserts.push_back({std::move(key), std::move(value)});
+            upd.upserts.push_back({key, std::move(value)});
             keys.insert(std::move(key));
         }
     }
@@ -387,9 +387,9 @@ void nplex::store_t::apply_update(const update_t &upd)
     mark_as_removed(upd.deletes, upd.meta);
 }
 
-std::uint32_t nplex::store_t::purge_tombstones()
+std::size_t nplex::store_t::purge_tombstones()
 {
-    std::uint32_t count = 0;
+    std::size_t count = 0;
     rev_t last_purged_rev = 0;
 
     auto purge_entry = [&](auto it) {

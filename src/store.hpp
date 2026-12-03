@@ -215,7 +215,7 @@ class store_t
      * 
      * @return Number of tombstones removed.
      */
-    std::uint32_t purge_tombstones();
+    std::size_t purge_tombstones();
 
 };
 

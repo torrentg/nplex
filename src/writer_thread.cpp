@@ -34,16 +34,16 @@ void nplex::writer_thread_t::set_error_callback(error_callback_f &&error_cb)
     assert(m_error_cb);
 }
 
-void nplex::writer_thread_t::set_queue_limits(std::uint32_t max_entries, std::uint32_t max_bytes)
+void nplex::writer_thread_t::set_queue_limits(std::size_t max_entries, std::size_t max_bytes)
 {
-    m_write_queue_max_entries = (max_entries == 0 ? UINT32_MAX : max_entries);
-    m_write_queue_max_bytes = (max_bytes == 0 ? UINT32_MAX : max_bytes);
+    m_write_queue_max_entries = (max_entries == 0 ? SIZE_MAX : max_entries);
+    m_write_queue_max_bytes = (max_bytes == 0 ? SIZE_MAX : max_bytes);
 }
 
-void nplex::writer_thread_t::set_flush_limits(std::uint32_t max_entries, std::uint32_t max_bytes)
+void nplex::writer_thread_t::set_flush_limits(std::size_t max_entries, std::size_t max_bytes)
 {
-    m_flush_max_entries = (max_entries == 0 ? UINT32_MAX : max_entries);
-    m_flush_max_bytes = (max_bytes == 0 ? UINT32_MAX : max_bytes);
+    m_flush_max_entries = (max_entries == 0 ? SIZE_MAX : max_entries);
+    m_flush_max_bytes = (max_bytes == 0 ? SIZE_MAX : max_bytes);
 }
 
 bool nplex::writer_thread_t::can_accept_writes() const
@@ -162,7 +162,7 @@ void nplex::writer_thread_t::run()
 
             while (!m_queue.empty())
             {
-                size_t bytes = estimate_bytes(m_queue.front());
+                auto bytes = estimate_bytes(m_queue.front());
 
                 if (!updates_batch.empty() && bytes_batch + bytes > m_flush_max_bytes)
                     break;

@@ -89,7 +89,7 @@ static void cb_task_after(uv_work_t *req, int status)
     assert(req->loop->data);
     auto context = static_cast<nplex::context_t *>(req->loop->data);
 
-    uint64_t duration_us = (uv_hrtime() - task->start_time) / 1000;
+    auto duration_us = (uv_hrtime() - task->start_time) / 1000;
 
     LOG_TRACE("Task {} completed: duration = {} μs", task->name(), duration_us);
     UNUSED(duration_us);
@@ -457,12 +457,12 @@ void nplex::context_t::update_cache(std::vector<update_t> &updates)
     assert(!m_cache.empty() || m_cache_bytes == 0);
 }
 
-std::span<const nplex::update_t> nplex::context_t::get_cached_updates(rev_t from_rev, size_t max_bytes) const
+std::span<const nplex::update_t> nplex::context_t::get_cached_updates(rev_t from_rev, std::size_t max_bytes) const
 {
     if (m_cache.empty() || from_rev < m_cache.front().meta->rev || from_rev > m_cache.back().meta->rev)
         return {};
 
-    size_t pos = from_rev - m_cache.front().meta->rev;
+    std::size_t pos = from_rev - m_cache.front().meta->rev;
     assert(pos < m_cache.size());
 
     // We need to return a contiguous span of updates starting at pos, 
@@ -470,9 +470,9 @@ std::span<const nplex::update_t> nplex::context_t::get_cached_updates(rev_t from
     // so we need to find the largest contiguous range starting at pos
 
     auto ptr0 = &m_cache[pos];
-    size_t bytes = estimate_bytes(*ptr0);
+    auto bytes = estimate_bytes(*ptr0);
 
-    for (size_t i = pos + 1; i < m_cache.size(); ++i)
+    for (std::size_t i = pos + 1; i < m_cache.size(); ++i)
     {
         bytes += estimate_bytes(m_cache[i]);
 
