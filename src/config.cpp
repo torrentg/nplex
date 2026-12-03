@@ -39,14 +39,15 @@ static constexpr const char *USER_CAN_MONITOR                           = "can-m
 static constexpr const char *USER_MAX_CONNECTIONS                       = "max-connections";
 static constexpr const char *USER_KEEPALIVE_MILLIS                      = "keepalive-millis";
 static constexpr const char *USER_OUTPUT_QUEUE_MAX_BYTES                = "output-queue-max-bytes";
+static constexpr const char *USER_INPUT_QUEUE_MAX_BYTES                 = "input-queue-max-bytes";
 static constexpr const char *USER_LAG_MILLIS                            = "lag-millis";
 static constexpr const char *USER_LAG_POLICY                            = "lag-policy";
 static constexpr const char *USER_ACL                                   = "acl";
 
 // Defaults
 static constexpr nplex::log_level_e DEFAULT_LOG_LEVEL                   = nplex::log_level_e::INFO;
-static constexpr bool          DEFAULT_FSYNC                            = false;
-static constexpr const char   *DEFAULT_NETWORK_ADDR                     = "localhost:14022";
+static constexpr bool        DEFAULT_FSYNC                              = false;
+static constexpr const char *DEFAULT_NETWORK_ADDR                       = "localhost:14022";
 static constexpr std::size_t DEFAULT_MAX_SESSIONS                       = 64;
 static constexpr std::size_t DEFAULT_MSG_MAX_BYTES                      = 2 * 1024 * 1024;
 static constexpr std::size_t DEFAULT_WRITE_QUEUE_MAX_ENTRIES            = 1000;
@@ -68,6 +69,7 @@ static constexpr bool        DEFAULT_USER_CAN_MONITOR                   = false;
 static constexpr std::size_t DEFAULT_USER_MAX_CONNECTIONS               = 5;
 static constexpr std::uint64_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
 static constexpr std::size_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES        = 50 * 1024 * 1024;
+static constexpr std::size_t DEFAULT_USER_INPUT_QUEUE_MAX_BYTES         = 450 * 1024 * 1024;
 static constexpr std::uint64_t DEFAULT_USER_LAG_MILLIS                  = 30000;
 static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
 
@@ -262,6 +264,8 @@ static void parse_section_user(nplex::user_t &user, const char *name, const char
         user.params.connection.keepalive_millis = parse_uint(value);
     } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_BYTES) == 0) {
         user.params.connection.output_queue_max_bytes = parse_bytes(value);
+    } else if (strcmp(name, USER_INPUT_QUEUE_MAX_BYTES) == 0) {
+        user.params.connection.input_queue_max_bytes = parse_bytes(value);
     } else if (strcmp(name, USER_LAG_MILLIS) == 0) {
         user.params.connection.lag_millis = parse_uint(value);
     } else if (strcmp(name, USER_LAG_POLICY) == 0) {
@@ -359,6 +363,7 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.default_user.params.max_connections = DEFAULT_USER_MAX_CONNECTIONS;
     cfg.default_user.params.connection.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
     cfg.default_user.params.connection.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
+    cfg.default_user.params.connection.input_queue_max_bytes = DEFAULT_USER_INPUT_QUEUE_MAX_BYTES;
     cfg.default_user.params.connection.lag_millis = DEFAULT_USER_LAG_MILLIS;
     cfg.default_user.params.connection.lag_policy = DEFAULT_USER_LAG_POLICY;
 
@@ -464,6 +469,7 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << USER_MAX_CONNECTIONS << " = " << default_user.params.max_connections << std::endl;
     ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.connection.keepalive_millis << std::endl;
     ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.output_queue_max_bytes) << std::endl;
+    //ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.input_queue_max_bytes) << std::endl;
     ofs << USER_LAG_MILLIS << " = " << default_user.params.connection.lag_millis << std::endl;
     ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.connection.lag_policy) << std::endl;
     ofs << std::endl;
@@ -487,6 +493,8 @@ void nplex::config_t::save(const fs::path &filepath) const
             ofs << USER_KEEPALIVE_MILLIS << " = " << user.params.connection.keepalive_millis << std::endl;
         if (user.params.connection.output_queue_max_bytes != default_user.params.connection.output_queue_max_bytes)
             ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.output_queue_max_bytes) << std::endl;
+        //if (user.params.connection.input_queue_max_bytes != default_user.params.connection.input_queue_max_bytes)
+        //    ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.input_queue_max_bytes) << std::endl;
         if (user.params.connection.lag_millis != default_user.params.connection.lag_millis)
             ofs << USER_LAG_MILLIS << " = " << user.params.connection.lag_millis << std::endl;
         if (user.params.connection.lag_policy != default_user.params.connection.lag_policy)

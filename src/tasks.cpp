@@ -46,11 +46,11 @@ void nplex::save_snapshot_task_t::run()
 // read_updates_task_t methods
 // ==========================================================
 
-nplex::read_updates_task_t::read_updates_task_t(rev_t rev_, user_ptr user_, storage_ptr storage_, std::size_t msg_max_bytes_, std::size_t max_total_bytes_)
-    : task_t(), rev(rev_), user(std::move(user_)), storage(std::move(storage_)), msg_max_bytes(msg_max_bytes_), max_total_bytes(max_total_bytes_)
+nplex::read_updates_task_t::read_updates_task_t(rev_t rev_, user_ptr user_, storage_ptr storage_, std::size_t msg_max_bytes_, std::size_t max_total_bytes_, std::uint64_t max_millis_)
+    : task_t(), rev(rev_), user(std::move(user_)), storage(std::move(storage_)), msg_max_bytes(msg_max_bytes_), max_total_bytes(max_total_bytes_), max_millis(max_millis_)
 {
-    LOG_TRACE("Launching read_updates_task: rev={}, user={}, msg_max_bytes={}, max_total_bytes={}", 
-        rev, user->name, bytes_to_string(msg_max_bytes_), bytes_to_string(max_total_bytes_));
+    LOG_TRACE("Launching read_updates_task: rev={}, user={}, msg_max_bytes={}, max_total_bytes={}, max_millis={}", 
+        rev, user->name, bytes_to_string(msg_max_bytes_), bytes_to_string(max_total_bytes_), max_millis_);
 }
 
 void nplex::read_updates_task_t::run()
@@ -58,30 +58,45 @@ void nplex::read_updates_task_t::run()
     msgs.reserve(8);
     msgs.emplace_back(user, msg_max_bytes);
 
-    storage->read_updates(rev, [this](const msgs::Update *update) -> bool {
+    storage->read_updates(rev, [this](const msgs::Update *update) mutable -> bool {
 
-        assert(update);
-        if (!update)
+        if (!update) {
+            assert(false);
             return false;
+        }
 
         assert(last_rev < update->rev());
         last_rev = update->rev();
+        total_count++;
 
         auto &builder = msgs.back();
-
         auto rc = builder.append(update);
 
         if (rc)
         {
+            // An update has been appended to the current message
             auto msg_bytes = builder.bytes();
 
-            if (msg_max_bytes && msg_bytes >= msg_max_bytes) {
+            // Start a new message if exceeding the maximum message size
+            if (msg_max_bytes && msg_bytes >= msg_max_bytes)
+            {
                 msgs.emplace_back(user, msg_max_bytes);
                 total_bytes += msg_bytes;
                 msg_bytes = 0;
             }
 
+            // Stop if exceeding the maximum total bytes
             if (total_bytes + msg_bytes >= max_total_bytes)
+                return false;
+        }
+
+        if (max_millis && total_count % 256 == 0)
+        {
+            // Avoid excessive timer calls (check only every 2^n updates).
+            auto now = uv_hrtime();
+
+            // Stop if the task has exceeded the maximum allowed duration
+            if (now - start_time >= max_millis * 1'000'000)
                 return false;
         }
 

@@ -14,6 +14,8 @@ static constexpr std::uint64_t DEFAULT_KEEPALIVE = 5000;
 static constexpr std::size_t DEFAULT_INPUT_MAX_BYTES = 3 * 1024;
 // Maximum % occupancy in output queue to restart a sync
 static constexpr std::size_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
+// Maximum time (in millis) for an update task
+static constexpr std::uint64_t UPDATE_TASK_MAX_MILLIS = 250;
 
 // ==========================================================
 // Internal (static) functions
@@ -509,7 +511,8 @@ void nplex::session_t::do_sync(std::size_t cid)
             m_user,
             m_context->storage(),
             m_context->params().msg_max_bytes,
-            max_bytes
+            max_bytes,
+            UPDATE_TASK_MAX_MILLIS
         ),
         [self = shared_from_this(), cid = m_updates_cid](task_t *task) {
             auto result = dynamic_cast<read_updates_task_t *>(task);

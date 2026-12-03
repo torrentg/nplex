@@ -28,12 +28,6 @@
   - Support log file rotation
   - Disconnect sessions
   - Terminate server
-* Add database name (ex. test-8a31) to:
-  - config
-  - journals
-  - snapshot files
-  - startup
-  - login-msg
 * Add hash to update_t, considering previous update hash
   - To ensure integrity and detect tampering of updates
   - Allow multiple algos (e.g., NONE, SHA-256, SHA-512, BLAKE3, etc)
@@ -48,8 +42,13 @@
     * At main store load and update (no filtered stores)
     * At journal catalog creation
     * At snapshot catalog creation
-* Configuration review
-  - output_queue_max_bytes = 0 means one-by-one
-* read_updates_task_t
-  - Add max_time to limit the duration of the task
+* Document features
+  - Keepalive
+  - Lag detection
+  - Output queue max bytes
+  - Buffered message flushing
+  - Hash chain (configurable)
+  - Hash in journal files (crc32)
+  - Hash in snapshot files (crc32)
+  - Hash in network messages (crc32)
 * create connection_test
