@@ -22,12 +22,12 @@ struct context_params_t
     std::size_t snapshot_max_bytes = 0;             // Maximum bytes between two snapshots (0 = unlimited).
 };
 
-struct connection_params_t
+struct session_params_t
 {
     std::uint64_t keepalive_millis = 0;             // Delay between keepalive messages (0 = disabled).
     std::size_t input_queue_max_bytes = 0;          // Maximum bytes in the input queue (0 = unlimited).
     std::size_t output_queue_max_bytes = 0;         // Maximum bytes in the output queue (0 = unlimited).
-    std::uint64_t lag_millis = 0;                   // Maximum millis a msg can spend in the output queue (0 = unlimited).
+    std::uint64_t max_lag_millis = 0;               // Maximum millis between last_persisted_rev and last_processed_rev (0 = unlimited).
     lag_policy_e lag_policy = lag_policy_e::RESYNC; // Output queue policy.
 };
 
@@ -37,7 +37,7 @@ struct user_params_t
     bool can_force = false;                         // Can force to accept dirty transactions.
     bool can_monitor = false;                       // Can monitor active sessions.
     std::size_t max_connections = 0;                // Maximum number of simultaneous connections (0 = unlimited).
-    connection_params_t connection;                 // Connection parameters.
+    session_params_t session;                       // Session parameters.
 };
 
 struct storage_params_t

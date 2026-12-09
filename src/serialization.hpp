@@ -21,7 +21,7 @@ class snapshot_response_builder_t
     snapshot_response_builder_t();
 
     void set_snapshot(const snapshot_t &snapshot, const user_ptr &user = nullptr);
-    DetachedBuffer finish(std::uint64_t cid, rev_t crev, rev_t rev0);
+    DetachedBuffer finish(std::uint64_t seq, std::uint64_t cid, rev_t crev, rev_t rev0);
 
   private:
     FlatBufferBuilder m_builder;
@@ -45,7 +45,9 @@ struct updates_push_builder_t
     bool empty() const { return m_updates.empty(); }
     bool append(const update_t &update);
     bool append(const msgs::Update *update);
-    DetachedBuffer finish(std::uint64_t cid, rev_t crev, bool force = false);
+    rev_t initial_rev() const { return m_initial_rev; }
+    rev_t last_rev() const { return m_last_rev; }
+    DetachedBuffer finish(std::uint64_t seq, std::uint64_t cid, rev_t crev, bool force = false);
 
   private:
     user_ptr m_user;
@@ -63,7 +65,7 @@ struct sessions_response_builder_t
 {
   public:
     bool append(const session_ptr &session);
-    DetachedBuffer finish(std::uint64_t cid, rev_t crev);
+    DetachedBuffer finish(std::uint64_t seq, std::uint64_t cid, rev_t crev);
 
   private:
     FlatBufferBuilder m_builder;
@@ -73,13 +75,13 @@ struct sessions_response_builder_t
 /*
  * Helper functions to create simple messages.
  */
-DetachedBuffer create_ping_response(std::size_t cid, rev_t crev, const std::string &payload);
-DetachedBuffer create_login_response(std::size_t cid, msgs::LoginCode code, rev_t rev0 = 0, rev_t crev = 0, const user_ptr &user = nullptr);
-DetachedBuffer create_keepalive_push(rev_t crev);
-DetachedBuffer create_submit_response(std::size_t cid, rev_t crev, msgs::SubmitCode code, rev_t erev = 0);
-DetachedBuffer create_snapshot_response_reject(std::size_t cid, rev_t crev, rev_t rev0);
-DetachedBuffer create_updates_response(std::size_t cid, rev_t crev, rev_t rev0, bool accepted);
-DetachedBuffer create_sessions_push(std::size_t cid, rev_t crev, const session_ptr &session);
+DetachedBuffer create_keepalive_msg(std::uint64_t seq, rev_t crev);
+DetachedBuffer create_login_response(std::uint64_t seq, std::size_t cid, msgs::LoginCode code, rev_t rev0 = 0, rev_t crev = 0, const user_ptr &user = nullptr);
+DetachedBuffer create_submit_response(std::uint64_t seq, std::size_t cid, rev_t crev, msgs::SubmitCode code, rev_t erev = 0);
+DetachedBuffer create_snapshot_response_reject(std::uint64_t seq, std::size_t cid, rev_t crev, rev_t rev0);
+DetachedBuffer create_updates_response(std::uint64_t seq, std::size_t cid, rev_t crev, rev_t rev0, bool accepted);
+DetachedBuffer create_sessions_push(std::uint64_t seq, std::size_t cid, rev_t crev, const session_ptr &session);
+DetachedBuffer create_pong_msg(std::size_t cid, const std::string &payload);
 
 /**
  * Function used to write journal entries.

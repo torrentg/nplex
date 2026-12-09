@@ -160,12 +160,12 @@ nplex::context_t::context_t(uv_loop_t *loop, const config_t &config) : m_loop(lo
     m_storage->set_updates_persister(updates_persister);
     m_storage->set_snapshot_persister(snapshot_persister);
 
-    m_rev_0 = m_storage->min_rev();
-    m_rev_w = m_storage->max_rev();
-    LOG_INFO("Data range: [r{}, r{}]", m_rev_0, m_rev_w);
+    m_minimum_rev = m_storage->min_rev();
+    m_last_persisted_rev = m_storage->max_rev();
+    LOG_INFO("Data range: [r{}, r{}]", m_minimum_rev, m_last_persisted_rev);
 
     // Set store content
-    m_store = m_storage->rebuild_store_at(m_rev_w);
+    m_store = m_storage->rebuild_store_at(m_last_persisted_rev);
     m_store.config(config.store);
 
     // Async handle to stop the loop
@@ -351,12 +351,12 @@ void nplex::context_t::on_updates_written_2()
     if (updates.empty())
         return;
 
-    assert(m_rev_w < updates.front().meta->rev);
+    assert(m_last_persisted_rev < updates.front().meta->rev);
 
-    if (m_rev_0 == 0)
-        m_rev_0 = updates.front().meta->rev;
+    if (m_minimum_rev == 0)
+        m_minimum_rev = updates.front().meta->rev;
 
-    m_rev_w = updates.back().meta->rev;
+    m_last_persisted_rev = updates.back().meta->rev;
 
     publish_updates(updates);
     update_cache(updates);

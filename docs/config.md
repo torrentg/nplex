@@ -9,23 +9,23 @@ Below is a complete reference of all parameters.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `addr` | `localhost:14022` | Address and port to listen on. |
-| `log-level` | `info` | Log verbosity: `trace`, `debug`, `info`, `warning`, `error`. |
-| `fsync` | `false` | Call `fsync` after journal writes (slow). |
-| `max-sessions` | `64` | Maximum number of concurrent sessions (0 for unlimited). |
-| `msg-max-bytes` | `2MB` | Limits the number of updates in a single network message (0 for unlimited). |
-| `write-queue-max-entries` | `1000` | Maximum queued updates awaiting disk write (0 for unlimited). |
-| `write-queue-max-bytes` | `350MB` | Maximum queued bytes awaiting disk writing (0 for unlimited). |
-| `write-flush-max-entries` | `50` | Maximum updates per disk write batch (0 for unlimited). |
-| `write-flush-max-bytes` | `25MB` | Maximum bytes per disk write batch (0 for unlimited). |
-| `tombstone-max-entries` | `1500` | Maximum number of tombstones. When exceeded, the oldest tombstones are purged (0 for unlimited). |
-| `tombstone-max-age` | `20000` | Maximum tombstone age in revisions before eligible for purging (0 for unlimited). |
+| `log-level` | `info` | Log verbosity.<br/>Supported values: `trace`, `debug`, `info`, `warning`, `error`. |
+| `fsync` | `false` | Call fsync after journal writes (slow). |
+| `max-sessions` | `64` | Maximum number of concurrent sessions.<br/>`0` for unlimited. |
+| `msg-max-bytes` | `2MB` | Limits the number of updates in a single network message.<br/>`0` for unlimited. |
+| `write-queue-max-entries` | `1000` | Maximum queued updates awaiting disk write.<br/>`0` for unlimited. |
+| `write-queue-max-bytes` | `350MB` | Maximum queued bytes awaiting disk writing.<br/>`0` for unlimited. |
+| `write-flush-max-entries` | `50` | Maximum updates per disk write batch.<br/>`0` for unlimited. |
+| `write-flush-max-bytes` | `25MB` | Maximum bytes per disk write batch.<br/>`0` for unlimited. |
+| `tombstone-max-entries` | `1500` | Maximum number of tombstones. When exceeded, the oldest tombstones are purged.<br/>`0` for unlimited. |
+| `tombstone-max-age` | `20000` | Maximum tombstone age in revisions before eligible for purging.<br/>`0` for unlimited. |
 | `tombstone-min-age` | `5` | Minimum tombstone age in revisions before eligible for purging. |
-| `cache-max-entries` | `50000` | Maximum number of updates in the in-memory cache (0 for unlimited). |
-| `cache-max-bytes` | `500MB` | Maximum number of bytes in the in-memory cache (0 for unlimited). |
-| `journal-max-entries` | `100000` | Recommended maximum number of journal entries (0 for unlimited). |
-| `journal-max-bytes` | `100MB` | Recommended maximum journal size in bytes (0 for unlimited). |
-| `snapshot-max-entries` | `50000` | Recommended maximum cumulated update entries (0 for unlimited). |
-| `snapshot-max-bytes` | `50MB` | Recommended maximum snapshot size in bytes (0 for unlimited). |
+| `cache-max-entries` | `50000` | Maximum number of updates in the in-memory cache.<br/>`0` for unlimited. |
+| `cache-max-bytes` | `500MB` | Maximum number of bytes in the in-memory cache.<br/>`0` for unlimited. |
+| `journal-max-entries` | `100000` | Recommended maximum number of journal entries.<br/>`0` for unlimited. |
+| `journal-max-bytes` | `100MB` | Recommended maximum journal size in bytes.<br/>`0` for unlimited. |
+| `snapshot-max-entries` | `50000` | Recommended maximum cumulated update entries.<br/>`0` for unlimited. |
+| `snapshot-max-bytes` | `50MB` | Recommended maximum snapshot size in bytes.<br/>`0` for unlimited. |
 
 When a key is deleted, a tombstone entry is retained to prevent resurrection during concurrent
 operations.
@@ -39,11 +39,11 @@ Default values applied to all users unless overridden in their individual sectio
 | `active` | `true` | Enables or disables the user account. |
 | `can-force` | `false` | Allows committing transactions despite conflicts. |
 | `can-monitor` | `false` | Allows monitoring events from other sessions. |
-| `max-connections` | `5` | Maximum number of concurrent connections for the user (0 for unlimited). |
-| `keepalive-millis` | `3000` | Maximum idle time before sending a keepalive, in milliseconds (0 to disable). |
-| `output-queue-max-bytes` | `50MB` | Recommended maximum output queue size in bytes (0 for unlimited). |
-| `lag-millis` | `30000` | Maximum output message lag in milliseconds (0 for unlimited). |
-| `lag-policy` | `resync` | Policy applied when an output queue limit is exceeded (disconnect\|resync). |
+| `max-connections` | `5` | Maximum number of concurrent connections for the user.<br/>`0` for unlimited. |
+| `keepalive-millis` | `3000` | Maximum idle time between outbound messages, in milliseconds.<br/>A keepalive is sent if no other message is available.<br/>`0` to disable |
+| `output-queue-max-bytes` | `50MB` | Recommended maximum output queue size in bytes.<br/> Allocated on demand and released when unused. Serves both as a memory usage limit and as the history buffer used to calculate client lag. If insufficient history is retained, lag will be reported as NaN. Should be at least the maximum volume of updates generated within the configured lag window.<br/>`0` for unlimited. |
+| `max-lag-millis` | `30000` | Maximum allowed update lag in milliseconds.<br/>A session is considered LIVE when its update lag remains below this threshold. Lag is measured from the oldest unacknowledged update currently being tracked.<br/>`0` for unlimited. |
+| `lag-policy` | `resync` | Policy applied when a LIVE client exceeds the configured maximum lag.<br/>Supported values: `disconnect`, `resync`. |
 
 ## User Sections (e.g. `[admin]`, `[jdoe]`)
 
@@ -60,7 +60,7 @@ User parameters inherit from `[user-defaults]` and can be overridden individuall
 | `max-connections` | inherited | Override default max connections. |
 | `keepalive-millis` | inherited | Override default keepalive interval. |
 | `output-queue-max-bytes` | inherited | Override default maximum output queue size in bytes. |
-| `lag-millis` | inherited | Override default maximum output message lag in milliseconds. |
+| `max-lag-millis` | inherited | Override default maximum output message lag in milliseconds. |
 | `lag-policy` | inherited | Override default lag policy. |
 | `acl` | none | Access control rule.<br/>Format: `[crud]:<glob pattern>`.<br/>Multiple `acl` entries are allowed.<br/>They are evaluated *in order* (first match applies). |
 

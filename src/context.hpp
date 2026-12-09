@@ -33,8 +33,8 @@ struct context_t : public std::enable_shared_from_this<context_t>
     context_t(uv_loop_t *loop, const config_t &config);
     ~context_t();
 
-    rev_t minimum_rev() const { return m_rev_0; }
-    rev_t last_persisted_rev() const { return m_rev_w; }
+    rev_t minimum_rev() const { return m_minimum_rev; }
+    rev_t last_persisted_rev() const { return m_last_persisted_rev; }
     user_ptr get_user(const std::string &name) const;
     storage_ptr storage() const { return m_storage; }
     const store_t & store() const { return m_store; }
@@ -69,8 +69,8 @@ struct context_t : public std::enable_shared_from_this<context_t>
     user_map_t m_users;                                     // Users in config file (pwd, permissions, etc)
     std::size_t m_num_running_tasks = 0;                    // Number of running tasks
     bool m_running = false;                                 // Event loop is running and nplex is operational
-    rev_t m_rev_0 = 0;                                      // Minimum revision available
-    rev_t m_rev_w = 0;                                      // Last revision written to storage 
+    rev_t m_minimum_rev = 0;                                // Minimum revision available
+    rev_t m_last_persisted_rev = 0;                         // Last revision written to storage
     gto::cqueue<update_t> m_cache;                          // Cached updates in revision order
     std::size_t m_cache_bytes = 0;                          // Approximate serialized size of cached updates
 

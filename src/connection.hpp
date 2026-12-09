@@ -1,7 +1,6 @@
 #pragma once
 
 #include "common.hpp"
-#include "params.hpp"
 #include "addr.hpp"
 #include <flatbuffers/flatbuffers.h>
 #include <uv.h>
@@ -104,6 +103,13 @@ class outgoing_network_frames_t
  *         nullptr on error.
  */
 const msgs::Message * parse_network_frame(const char *ptr, std::size_t len);
+
+struct connection_params_t
+{
+    std::size_t input_queue_max_bytes = 0;          // Maximum bytes in the input queue (0 = unlimited).
+    std::uint64_t keepalive_millis = 0;             // Delay between keepalive messages (0 = disabled).
+    std::uint64_t max_lag_millis = 0;               // Maximum millis between last_persisted_rev and last_processed_rev (0 = unlimited).
+};
 
 struct connection_stats_t
 {

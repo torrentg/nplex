@@ -26,12 +26,10 @@ static SessionStatus convert(nplex::session_t::status_e status)
             [[fallthrough]];
         case nplex::session_t::status_e::CONNECTED:
             return SessionStatus::CONNECTED;
-        case nplex::session_t::status_e::SYNCHRONIZING:
-            return SessionStatus::SYNCHRONIZING;
-        case nplex::session_t::status_e::SYNCHRONIZED:
-            return SessionStatus::SYNCHRONIZED;
-        case nplex::session_t::status_e::RESYNCHRONIZING:
-            return SessionStatus::RESYNCHRONIZING;
+        case nplex::session_t::status_e::CATCHING_UP:
+            return SessionStatus::CATCHING_UP;
+        case nplex::session_t::status_e::LIVE:
+            return SessionStatus::LIVE;
         case nplex::session_t::status_e::DISCONNECTED:
             return SessionStatus::DISCONNECTED;
     }
@@ -204,7 +202,7 @@ static fb::Offset<nplex::msgs::Snapshot> serialize_snapshot(fb::FlatBufferBuilde
 // nplex functions
 // ==========================================================
 
-DetachedBuffer nplex::create_login_response(std::size_t cid, LoginCode code, rev_t rev0, rev_t crev, const user_ptr &user)
+DetachedBuffer nplex::create_login_response(std::uint64_t seq, std::size_t cid, LoginCode code, rev_t rev0, rev_t crev, const user_ptr &user)
 {
     FlatBufferBuilder builder(1024);
     std::vector<Offset<Acl>> permissions;
@@ -219,13 +217,14 @@ DetachedBuffer nplex::create_login_response(std::size_t cid, LoginCode code, rev
     auto msg = CreateMessage(builder, 
         MsgContent::LOGIN_RESPONSE, 
         CreateLoginResponse(builder, 
+            seq,
             cid, 
             code,
             rev0,
             crev,
             (user ? user->params.can_force : false),
             (user ? user->params.can_monitor : false),
-            (user ? user->params.connection.keepalive_millis : 0),
+            (user ? user->params.session.keepalive_millis : 0),
             (user ? builder.CreateVector(permissions) : 0)
         ).Union()
     );
@@ -235,13 +234,14 @@ DetachedBuffer nplex::create_login_response(std::size_t cid, LoginCode code, rev
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_updates_response(std::size_t cid, rev_t crev, rev_t rev0, bool accepted)
+fb::DetachedBuffer nplex::create_updates_response(std::uint64_t seq, std::size_t cid, rev_t crev, rev_t rev0, bool accepted)
 {
     FlatBufferBuilder builder(128);
 
     auto msg = CreateMessage(builder, 
         MsgContent::UPDATES_RESPONSE,
         CreateUpdatesResponse(builder, 
+            seq,
             cid,
             crev,
             rev0,
@@ -254,7 +254,7 @@ fb::DetachedBuffer nplex::create_updates_response(std::size_t cid, rev_t crev, r
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_sessions_push(std::size_t cid, rev_t crev, const session_ptr &session)
+fb::DetachedBuffer nplex::create_sessions_push(std::uint64_t seq, std::size_t cid, rev_t crev, const session_ptr &session)
 {
     assert(session->user());
 
@@ -271,6 +271,7 @@ fb::DetachedBuffer nplex::create_sessions_push(std::size_t cid, rev_t crev, cons
     auto msg = CreateMessage(builder, 
         MsgContent::SESSIONS_PUSH,
         CreateSessionsPush(builder, 
+            seq,
             cid,
             crev,
             off
@@ -281,13 +282,14 @@ fb::DetachedBuffer nplex::create_sessions_push(std::size_t cid, rev_t crev, cons
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_keepalive_push(rev_t crev)
+fb::DetachedBuffer nplex::create_keepalive_msg(std::uint64_t seq, rev_t crev)
 {
     FlatBufferBuilder builder(128);
 
-    auto msg = CreateMessage(builder, 
-        MsgContent::KEEPALIVE_PUSH,
-        CreateKeepAlivePush(builder, 
+    auto msg = CreateMessage(builder,
+        MsgContent::KEEPALIVE,
+        CreateKeepAlive(builder,
+            seq,
             crev
         ).Union()
     );
@@ -297,31 +299,30 @@ fb::DetachedBuffer nplex::create_keepalive_push(rev_t crev)
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_ping_response(std::size_t cid, rev_t crev, const std::string &payload)
+fb::DetachedBuffer nplex::create_pong_msg(std::size_t cid, const std::string &payload)
 {
-    FlatBufferBuilder builder(128);
+    FlatBufferBuilder builder(128 + payload.size());
 
     auto msg = CreateMessage(builder, 
-        MsgContent::PING_RESPONSE,
-        CreatePingResponse(builder,
+        MsgContent::PONG,
+        CreatePong(builder,
             cid, 
-            crev,
             builder.CreateString(payload)
         ).Union()
     );
 
     builder.Finish(msg);
-    assert(builder.GetSize() < 128);
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_submit_response(std::size_t cid, rev_t crev, SubmitCode code, rev_t erev)
+fb::DetachedBuffer nplex::create_submit_response(std::uint64_t seq, std::size_t cid, rev_t crev, SubmitCode code, rev_t erev)
 {
     FlatBufferBuilder builder(128);
 
     auto msg = CreateMessage(builder, 
         MsgContent::SUBMIT_RESPONSE,
         CreateSubmitResponse(builder,
+            seq,
             cid, 
             crev,
             code,
@@ -334,13 +335,14 @@ fb::DetachedBuffer nplex::create_submit_response(std::size_t cid, rev_t crev, Su
     return builder.Release();
 }
 
-fb::DetachedBuffer nplex::create_snapshot_response_reject(std::size_t cid, rev_t crev, rev_t rev0)
+fb::DetachedBuffer nplex::create_snapshot_response_reject(std::uint64_t seq, std::size_t cid, rev_t crev, rev_t rev0)
 {
     FlatBufferBuilder builder(128);
 
     auto msg = CreateMessage(builder, 
         MsgContent::SNAPSHOT_RESPONSE,
         CreateSnapshotResponse(builder,
+            seq,
             cid, 
             crev,
             rev0,
@@ -401,11 +403,12 @@ void nplex::snapshot_response_builder_t::set_snapshot(const snapshot_t &snapshot
     );
 }
 
-DetachedBuffer nplex::snapshot_response_builder_t::finish(std::uint64_t cid, rev_t crev, rev_t rev0)
+DetachedBuffer nplex::snapshot_response_builder_t::finish(std::uint64_t seq, std::uint64_t cid, rev_t crev, rev_t rev0)
 {
     auto msg = CreateMessage(m_builder, 
         MsgContent::SNAPSHOT_RESPONSE,
         CreateSnapshotResponse(m_builder,
+            seq,
             cid, 
             crev,
             rev0,
@@ -498,7 +501,7 @@ bool nplex::updates_push_builder_t::append(const msgs::Update *update)
     return true;
 }
 
-fb::DetachedBuffer nplex::updates_push_builder_t::finish(std::uint64_t cid, rev_t crev, bool force)
+fb::DetachedBuffer nplex::updates_push_builder_t::finish(std::uint64_t seq, std::uint64_t cid, rev_t crev, bool force)
 {
     assert(m_last_rev <= crev);
 
@@ -523,6 +526,7 @@ fb::DetachedBuffer nplex::updates_push_builder_t::finish(std::uint64_t cid, rev_
     auto msg = CreateMessage(m_builder, 
         MsgContent::UPDATES_PUSH,
         CreateUpdatesPush(m_builder, 
+            seq,
             cid,
             crev,
             (m_updates.empty() ? 0 : m_builder.CreateVector(m_updates))
@@ -566,11 +570,12 @@ bool nplex::sessions_response_builder_t::append(const session_ptr &session)
     return true;
 }
 
-fb::DetachedBuffer nplex::sessions_response_builder_t::finish(std::uint64_t cid, rev_t crev)
+fb::DetachedBuffer nplex::sessions_response_builder_t::finish(std::uint64_t seq, std::uint64_t cid, rev_t crev)
 {
     auto msg = CreateMessage(m_builder, 
         MsgContent::SESSIONS_RESPONSE,
         CreateSessionsResponse(m_builder, 
+            seq,
             cid,
             crev,
             (m_sessions.empty() ? 0 : m_builder.CreateVector(m_sessions))

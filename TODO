@@ -52,3 +52,6 @@
   - Hash in snapshot files (crc32)
   - Hash in network messages (crc32)
 * create connection_test
+* Update catalogs every X seconds (configurable)
+* Add all configurable parameters as 'hidden' parameters (see input-queue-max-bytes)
+* Add connection-lost feature?

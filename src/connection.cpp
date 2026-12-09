@@ -416,14 +416,14 @@ void nplex::connection_s::start_timer_lag()
     auto now = uv_now(m_tcp.loop);
     assert(now >= m_head->get_created_at());
     auto elapsed = now - m_head->get_created_at();
-    auto max_millis = m_params.lag_millis;
+    auto max_lag = m_params.max_lag_millis;
 
-    if (elapsed >= max_millis) {
+    if (elapsed >= max_lag) {
         on_lag_timeout();
         return;
     }
 
-    auto millis = max_millis - elapsed;
+    auto millis = max_lag - elapsed;
     int rc = uv_timer_start(m_timer_lag, cb_lag_timeout, millis, 0);
 
     if (rc != 0)
@@ -575,7 +575,7 @@ void nplex::connection_s::enable_keepalive()
 
 void nplex::connection_s::enable_lag_detection()
 {
-    auto millis = m_params.lag_millis;
+    auto millis = m_params.max_lag_millis;
 
     if (!millis) {
         remove_timer(m_timer_lag);

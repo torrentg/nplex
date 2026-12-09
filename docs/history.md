@@ -79,11 +79,7 @@ The lessons learned here are nothing extraordinary; they’ve been written and r
 
 **Invest in the API.** The clearest measure of a library's quality is how simple it is to use, not how clever the implementation is. I spent significant time making the nplex-cpp client API as clear as possible, even if it meant more internal work.
 
-**Test the right things.** Unit tests were straightforward. Functional tests for a client-server system were not. How do you test a server without a client? I solved it by building the client in parallel, so it became both a consumer and a test harness.
-
 **Divide and conquer.** The best decision was to extract self-contained components into independent libraries, each with its own repository and tests. They look simple from the outside, but were not simple to build. Having them independent, tested, and public gave me great confidence in the project's foundation.
-
-**Creating a product takes time.** Writing a small library that solves a problem can be relatively straightforward. But turning that library into a real product —with tests, documentation, examples, supporting tools, and all the polish that makes it usable and trustworthy— takes far more time and effort than the initial implementation. The gap between “it works for me” and “it’s ready for others” is wide, and closing it is real work.
 
 ## Final Thoughts
 

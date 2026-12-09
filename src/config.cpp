@@ -40,7 +40,7 @@ static constexpr const char *USER_MAX_CONNECTIONS                       = "max-c
 static constexpr const char *USER_KEEPALIVE_MILLIS                      = "keepalive-millis";
 static constexpr const char *USER_OUTPUT_QUEUE_MAX_BYTES                = "output-queue-max-bytes";
 static constexpr const char *USER_INPUT_QUEUE_MAX_BYTES                 = "input-queue-max-bytes";
-static constexpr const char *USER_LAG_MILLIS                            = "lag-millis";
+static constexpr const char *USER_MAX_LAG_MILLIS                        = "max-lag-millis";
 static constexpr const char *USER_LAG_POLICY                            = "lag-policy";
 static constexpr const char *USER_ACL                                   = "acl";
 
@@ -70,7 +70,7 @@ static constexpr std::size_t DEFAULT_USER_MAX_CONNECTIONS               = 5;
 static constexpr std::uint64_t DEFAULT_USER_KEEPALIVE_MILLIS            = 3000;
 static constexpr std::size_t DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES        = 50 * 1024 * 1024;
 static constexpr std::size_t DEFAULT_USER_INPUT_QUEUE_MAX_BYTES         = 450 * 1024 * 1024;
-static constexpr std::uint64_t DEFAULT_USER_LAG_MILLIS                  = 30000;
+static constexpr std::uint64_t DEFAULT_USER_MAX_LAG_MILLIS              = 30000;
 static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
 
 // Output queue policies
@@ -261,15 +261,15 @@ static void parse_section_user(nplex::user_t &user, const char *name, const char
     } else if (strcmp(name, USER_MAX_CONNECTIONS) == 0) {
         user.params.max_connections = parse_uint(value);
     } else if (strcmp(name, USER_KEEPALIVE_MILLIS) == 0) {
-        user.params.connection.keepalive_millis = parse_uint(value);
+        user.params.session.keepalive_millis = parse_uint(value);
     } else if (strcmp(name, USER_OUTPUT_QUEUE_MAX_BYTES) == 0) {
-        user.params.connection.output_queue_max_bytes = parse_bytes(value);
+        user.params.session.output_queue_max_bytes = parse_bytes(value);
     } else if (strcmp(name, USER_INPUT_QUEUE_MAX_BYTES) == 0) {
-        user.params.connection.input_queue_max_bytes = parse_bytes(value);
-    } else if (strcmp(name, USER_LAG_MILLIS) == 0) {
-        user.params.connection.lag_millis = parse_uint(value);
+        user.params.session.input_queue_max_bytes = parse_bytes(value);
+    } else if (strcmp(name, USER_MAX_LAG_MILLIS) == 0) {
+        user.params.session.max_lag_millis = parse_uint(value);
     } else if (strcmp(name, USER_LAG_POLICY) == 0) {
-        user.params.connection.lag_policy = parse_lag_policy(value);
+        user.params.session.lag_policy = parse_lag_policy(value);
     } else if (strcmp(name, USER_ACL) == 0) {
         user.permissions.push_back(parse_acl(value));
     } else {
@@ -361,11 +361,11 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.default_user.params.can_force = DEFAULT_USER_CAN_FORCE;
     cfg.default_user.params.can_monitor = DEFAULT_USER_CAN_MONITOR;
     cfg.default_user.params.max_connections = DEFAULT_USER_MAX_CONNECTIONS;
-    cfg.default_user.params.connection.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
-    cfg.default_user.params.connection.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
-    cfg.default_user.params.connection.input_queue_max_bytes = DEFAULT_USER_INPUT_QUEUE_MAX_BYTES;
-    cfg.default_user.params.connection.lag_millis = DEFAULT_USER_LAG_MILLIS;
-    cfg.default_user.params.connection.lag_policy = DEFAULT_USER_LAG_POLICY;
+    cfg.default_user.params.session.keepalive_millis = DEFAULT_USER_KEEPALIVE_MILLIS;
+    cfg.default_user.params.session.output_queue_max_bytes = DEFAULT_USER_OUTPUT_QUEUE_MAX_BYTES;
+    cfg.default_user.params.session.input_queue_max_bytes = DEFAULT_USER_INPUT_QUEUE_MAX_BYTES;
+    cfg.default_user.params.session.max_lag_millis = DEFAULT_USER_MAX_LAG_MILLIS;
+    cfg.default_user.params.session.lag_policy = DEFAULT_USER_LAG_POLICY;
 
     // Sanity: ensure tombstone_min_age does not exceed tombstone_max_age when both are set.
     if (cfg.store.tombstone_max_age > 0 && cfg.store.tombstone_min_age > cfg.store.tombstone_max_age)
@@ -396,12 +396,9 @@ static void normalize(nplex::config_t &cfg)
     for (auto &user : cfg.users)
     {
         normalize_unlimited(user.params.max_connections);
-
-        auto &con = user.params.connection;
-
-        normalize_unlimited(con.input_queue_max_bytes);
-        normalize_unlimited(con.output_queue_max_bytes);
-        normalize_unlimited(con.lag_millis);
+        normalize_unlimited(user.params.session.input_queue_max_bytes);
+        normalize_unlimited(user.params.session.output_queue_max_bytes);
+        normalize_unlimited(user.params.session.max_lag_millis);
     }
 }
 
@@ -467,11 +464,11 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << USER_CAN_FORCE << " = " << fmt::format("{}", default_user.params.can_force) << std::endl;
     ofs << USER_CAN_MONITOR << " = " << fmt::format("{}", default_user.params.can_monitor) << std::endl;
     ofs << USER_MAX_CONNECTIONS << " = " << default_user.params.max_connections << std::endl;
-    ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.connection.keepalive_millis << std::endl;
-    ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.output_queue_max_bytes) << std::endl;
-    //ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.connection.input_queue_max_bytes) << std::endl;
-    ofs << USER_LAG_MILLIS << " = " << default_user.params.connection.lag_millis << std::endl;
-    ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.connection.lag_policy) << std::endl;
+    ofs << USER_KEEPALIVE_MILLIS << " = " << default_user.params.session.keepalive_millis << std::endl;
+    ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.session.output_queue_max_bytes) << std::endl;
+    //ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(default_user.params.session.input_queue_max_bytes) << std::endl;
+    ofs << USER_MAX_LAG_MILLIS << " = " << default_user.params.session.max_lag_millis << std::endl;
+    ofs << USER_LAG_POLICY << " = " << to_str(default_user.params.session.lag_policy) << std::endl;
     ofs << std::endl;
 
     for (const auto &user : users)
@@ -489,16 +486,16 @@ void nplex::config_t::save(const fs::path &filepath) const
             ofs << USER_CAN_MONITOR << " = " << fmt::format("{}", user.params.can_monitor) << std::endl;
         if (user.params.max_connections != default_user.params.max_connections)
             ofs << USER_MAX_CONNECTIONS << " = " << user.params.max_connections << std::endl;
-        if (user.params.connection.keepalive_millis != default_user.params.connection.keepalive_millis)
-            ofs << USER_KEEPALIVE_MILLIS << " = " << user.params.connection.keepalive_millis << std::endl;
-        if (user.params.connection.output_queue_max_bytes != default_user.params.connection.output_queue_max_bytes)
-            ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.output_queue_max_bytes) << std::endl;
-        //if (user.params.connection.input_queue_max_bytes != default_user.params.connection.input_queue_max_bytes)
-        //    ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.connection.input_queue_max_bytes) << std::endl;
-        if (user.params.connection.lag_millis != default_user.params.connection.lag_millis)
-            ofs << USER_LAG_MILLIS << " = " << user.params.connection.lag_millis << std::endl;
-        if (user.params.connection.lag_policy != default_user.params.connection.lag_policy)
-            ofs << USER_LAG_POLICY << " = " << to_str(user.params.connection.lag_policy) << std::endl;
+        if (user.params.session.keepalive_millis != default_user.params.session.keepalive_millis)
+            ofs << USER_KEEPALIVE_MILLIS << " = " << user.params.session.keepalive_millis << std::endl;
+        if (user.params.session.output_queue_max_bytes != default_user.params.session.output_queue_max_bytes)
+            ofs << USER_OUTPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.session.output_queue_max_bytes) << std::endl;
+        //if (user.params.session.input_queue_max_bytes != default_user.params.session.input_queue_max_bytes)
+        //    ofs << USER_INPUT_QUEUE_MAX_BYTES << " = " << bytes_to_string(user.params.session.input_queue_max_bytes) << std::endl;
+        if (user.params.session.max_lag_millis != default_user.params.session.max_lag_millis)
+            ofs << USER_MAX_LAG_MILLIS << " = " << user.params.session.max_lag_millis << std::endl;
+        if (user.params.session.lag_policy != default_user.params.session.lag_policy)
+            ofs << USER_LAG_POLICY << " = " << to_str(user.params.session.lag_policy) << std::endl;
 
         for (const auto &acl : user.permissions)
             if (!acl.pattern.empty())

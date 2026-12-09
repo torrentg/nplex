@@ -17,7 +17,7 @@ enum LoginCode: byte {
     AUTHORIZED,
     INVALID_CREDENTIALS,
     TOO_MANY_CONNECTIONS,
-    UNSUPPORTED_SCHEMA
+    UNSUPPORTED_API
 }
 
 enum SubmitCode : byte {
@@ -36,9 +36,8 @@ enum SubmitCode : byte {
 
 enum SessionStatus : byte {
     CONNECTED,
-    SYNCHRONIZING,
-    SYNCHRONIZED,
-    RESYNCHRONIZING,
+    CATCHING_UP,
+    LIVE,
     DISCONNECTED
 }
 
@@ -60,9 +59,35 @@ table Session
 }
 
 // ========================================================
-// Messages
+// Protocol Messages
 
-table LoginRequest
+table Ping                          // Sent by client or server to check connectivity
+{
+    cid: uint64;                    // Correlation id (used to match responses to requests)
+    payload: string;                // Payload
+}
+
+table Pong                          // Sent by client or server in response to Ping request
+{
+    cid: uint64;                    // Correlation id (Ping request cid)
+    payload: string;                // Payload (same as request)
+}
+
+table KeepAlive                     // Sent by server to indicate liveness and detect connection loss
+{
+    seq: uint64;                    // Server message sequence number
+    crev: uint64;                   // Server current revision
+}
+
+table Acknowledge                   // Sent by client to acknowledge received server messages
+{
+    ack_seq: uint64;                // Last processed server message (acknowledges all previous messages)
+}
+
+// ========================================================
+// Application Messages
+
+table LoginRequest                  // Sent by client to request login
 {
     cid: uint64;                    // Correlation id (used to match responses to requests)
     schema: uint32;                 // First 4 bytes of the sha256-hash of the schema3.bfbs file
@@ -70,9 +95,10 @@ table LoginRequest
     password: string (required);    // User password
 }
 
-table LoginResponse
+table LoginResponse                 // Sent by server in response to login requests
 {
-    cid: uint64;                    // Correlation id (loginRequest cid)
+    seq: uint64;                    // Server message sequence number
+    cid: uint64;                    // Correlation id (LoginRequest cid)
     code: LoginCode;                // Response code
     rev0: uint64;                   // Oldest revision available
     crev: uint64;                   // Server current revision
@@ -82,56 +108,46 @@ table LoginResponse
     permissions: [Acl];             // List of acls
 }
 
-table PingRequest
-{
-    cid: uint64;                    // Correlation id (used to match responses to requests)
-    payload: string;                // Payload
-}
-
-table PingResponse
-{
-    cid: uint64;                    // Correlation id (pingRequest cid)
-    crev: uint64;                   // Server current revision
-    payload: string;                // Payload (same as request)
-}
-
-table SnapshotRequest
+table SnapshotRequest               // Sent by client to request a snapshot
 {
     cid: uint64;                    // Correlation id (used to match responses to requests)
     rev: uint64;                    // Requested revision, 0 means last available snapshot
 }
 
-table SnapshotResponse
+table SnapshotResponse              // Sent by server in response to SnapshotRequest
 {
-    cid: uint64;                    // Correlation id (snapshotRequest cid)
+    seq: uint64;                    // Server message sequence number
+    cid: uint64;                    // Correlation id (SnapshotRequest cid)
     crev: uint64;                   // Server current revision
     rev0: uint64;                   // Oldest revision available
     accepted: bool;                 // Request accepted
     snapshot: Snapshot;             // Snapshot
 }
 
-table UpdatesRequest
+table UpdatesRequest                // Sent by client to request updates
 {
     cid: uint64;                    // Correlation id (used to match responses to requests)
     rev: uint64;                    // From revision (excluded), 0 means new updates
 }
 
-table UpdatesResponse
+table UpdatesResponse               // Sent by server in response to UpdatesRequest
 {
-    cid: uint64;                    // Correlation id (updatesRequest cid)
+    seq: uint64;                    // Server message sequence number
+    cid: uint64;                    // Correlation id (UpdatesRequest cid)
     crev: uint64;                   // Server current revision
     rev0: uint64;                   // Oldest revision available
     accepted: bool;                 // Request accepted
 }
 
-table UpdatesPush
+table UpdatesPush                   // Sent by server to push updates to the client
 {
+    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (UpdatesRequest cid)
     crev: uint64;                   // Server current revision
     updates: [Update];              // Database updates
 }
 
-table SubmitRequest
+table SubmitRequest                 // Sent by client to submit a transaction
 {
     cid: uint64;                    // Correlation id (used to match responses to requests)
     crev: uint64;                   // Client current revision (used to grant serialization)
@@ -142,45 +158,45 @@ table SubmitRequest
     force: bool = false;            // Force tx and skips optimistic concurrency checks
 }
 
-table SubmitResponse
+table SubmitResponse                // Sent by server in response to SubmitRequest
 {
-    cid: uint64;                    // Correlation id (submitRequest cid)
+    seq: uint64;                    // Server message sequence number
+    cid: uint64;                    // Correlation id (SubmitRequest cid)
     crev: uint64;                   // Server current revision
     code: SubmitCode;               // Response code
     erev: uint64;                   // Expected commit revision (0 if not accepted)
 }
 
-table SessionsRequest
+table SessionsRequest               // Sent by client to request session information
 {
     cid: uint64;                    // Correlation id
     stream: bool = false;           // Notify future connection and disconnection events
 }
 
-table SessionsResponse
+table SessionsResponse              // Sent by server in response to SessionsRequest
 {
-    cid: uint64;                    // Correlation id
+    seq: uint64;                    // Server message sequence number
+    cid: uint64;                    // Correlation id (SessionsRequest cid)
     crev: uint64;                   // Server current revision
     sessions: [Session];            // Currently active sessions (null if user not allowed)
 }
 
-table SessionsPush
+table SessionsPush                  // Sent by server to notify about session changes
 {
+    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (SessionsRequest cid)
     crev: uint64;                   // Server current revision
     session: Session (required);    // Session that connected or disconnected
-}
-
-table KeepAlivePush
-{
-    crev: uint64;                   // Server current revision
 }
 
 // ========================================================
 // Generic message
 
 union MsgContent {
-    PING_REQUEST: PingRequest,
-    PING_RESPONSE: PingResponse,
+    PING: Ping,
+    PONG: Pong,
+    KEEPALIVE: KeepAlive,
+    ACKNOWLEDGE: Acknowledge,
     LOGIN_REQUEST: LoginRequest,
     LOGIN_RESPONSE: LoginResponse,
     SNAPSHOT_REQUEST: SnapshotRequest,
@@ -192,12 +208,11 @@ union MsgContent {
     UPDATES_PUSH: UpdatesPush,
     SESSIONS_REQUEST: SessionsRequest,
     SESSIONS_RESPONSE: SessionsResponse,
-    SESSIONS_PUSH: SessionsPush,
-    KEEPALIVE_PUSH: KeepAlivePush
+    SESSIONS_PUSH: SessionsPush
 }
 
 table Message {
-    content: MsgContent (required); // Message content
+    content: MsgContent (required);
 }
 
 root_type Message;
