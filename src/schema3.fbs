@@ -59,33 +59,13 @@ table Session
 }
 
 // ========================================================
-// Protocol Messages
+// Messages
 
-table Ping                          // Sent by client or server to check connectivity
+table KeepAlive                     // Sent by server to indicate liveness
 {
-    cid: uint64;                    // Correlation id (used to match responses to requests)
-    payload: string;                // Payload
-}
-
-table Pong                          // Sent by client or server in response to Ping request
-{
-    cid: uint64;                    // Correlation id (Ping request cid)
-    payload: string;                // Payload (same as request)
-}
-
-table KeepAlive                     // Sent by server to indicate liveness and detect connection loss
-{
-    seq: uint64;                    // Server message sequence number
     crev: uint64;                   // Server current revision
+    lag: uint32;                    // Updates lag (in milliseconds, 0xFFFFFFFF means unknown)
 }
-
-table Acknowledge                   // Sent by client to acknowledge received server messages
-{
-    ack_seq: uint64;                // Last processed server message (acknowledges all previous messages)
-}
-
-// ========================================================
-// Application Messages
 
 table LoginRequest                  // Sent by client to request login
 {
@@ -97,7 +77,6 @@ table LoginRequest                  // Sent by client to request login
 
 table LoginResponse                 // Sent by server in response to login requests
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (LoginRequest cid)
     code: LoginCode;                // Response code
     rev0: uint64;                   // Oldest revision available
@@ -116,7 +95,6 @@ table SnapshotRequest               // Sent by client to request a snapshot
 
 table SnapshotResponse              // Sent by server in response to SnapshotRequest
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (SnapshotRequest cid)
     crev: uint64;                   // Server current revision
     rev0: uint64;                   // Oldest revision available
@@ -132,7 +110,6 @@ table UpdatesRequest                // Sent by client to request updates
 
 table UpdatesResponse               // Sent by server in response to UpdatesRequest
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (UpdatesRequest cid)
     crev: uint64;                   // Server current revision
     rev0: uint64;                   // Oldest revision available
@@ -141,16 +118,21 @@ table UpdatesResponse               // Sent by server in response to UpdatesRequ
 
 table UpdatesPush                   // Sent by server to push updates to the client
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (UpdatesRequest cid)
     crev: uint64;                   // Server current revision
-    updates: [Update];              // Database updates
+    urev: uint64;                   // Max revision notified to client (urev = crev means in-sync)
+    updates: [Update];              // Database updates satisfying max(updates[].rev) <= urev <= crev
+}
+
+table UpdatesAck                    // Sent by client to acknowledge updates received from the server
+{
+    urev: uint64;                   // Last processed server message (acknowledges all previous messages)
 }
 
 table SubmitRequest                 // Sent by client to submit a transaction
 {
     cid: uint64;                    // Correlation id (used to match responses to requests)
-    crev: uint64;                   // Client current revision (used to grant serialization)
+    urev: uint64;                   // Client current revision (used to grant serialization)
     tx_type: uint32 = 0;            // Transaction type (user-defined value)
     upserts: [KeyValue];            // List of updates and inserts
     deletes: [string];              // List of deletes (keys to be removed)
@@ -160,7 +142,6 @@ table SubmitRequest                 // Sent by client to submit a transaction
 
 table SubmitResponse                // Sent by server in response to SubmitRequest
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (SubmitRequest cid)
     crev: uint64;                   // Server current revision
     code: SubmitCode;               // Response code
@@ -175,7 +156,6 @@ table SessionsRequest               // Sent by client to request session informa
 
 table SessionsResponse              // Sent by server in response to SessionsRequest
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (SessionsRequest cid)
     crev: uint64;                   // Server current revision
     sessions: [Session];            // Currently active sessions (null if user not allowed)
@@ -183,20 +163,28 @@ table SessionsResponse              // Sent by server in response to SessionsReq
 
 table SessionsPush                  // Sent by server to notify about session changes
 {
-    seq: uint64;                    // Server message sequence number
     cid: uint64;                    // Correlation id (SessionsRequest cid)
     crev: uint64;                   // Server current revision
     session: Session (required);    // Session that connected or disconnected
+}
+
+table PingRequest                   // Sent by client or server to check connectivity
+{
+    cid: uint64;                    // Correlation id (used to match responses to requests)
+    payload: string;                // Payload
+}
+
+table PingResponse                  // Sent by client or server in response to Ping request
+{
+    cid: uint64;                    // Correlation id (Ping request cid)
+    payload: string;                // Payload (same as request)
 }
 
 // ========================================================
 // Generic message
 
 union MsgContent {
-    PING: Ping,
-    PONG: Pong,
     KEEPALIVE: KeepAlive,
-    ACKNOWLEDGE: Acknowledge,
     LOGIN_REQUEST: LoginRequest,
     LOGIN_RESPONSE: LoginResponse,
     SNAPSHOT_REQUEST: SnapshotRequest,
@@ -206,9 +194,12 @@ union MsgContent {
     UPDATES_REQUEST: UpdatesRequest,
     UPDATES_RESPONSE: UpdatesResponse,
     UPDATES_PUSH: UpdatesPush,
+    UPDATES_ACK: UpdatesAck,
     SESSIONS_REQUEST: SessionsRequest,
     SESSIONS_RESPONSE: SessionsResponse,
-    SESSIONS_PUSH: SessionsPush
+    SESSIONS_PUSH: SessionsPush,
+    PING_REQUEST: PingRequest,
+    PING_RESPONSE: PingResponse
 }
 
 table Message {

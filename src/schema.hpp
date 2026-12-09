@@ -16,9 +16,6 @@ static_assert(FLATBUFFERS_VERSION_MAJOR == 25 &&
 namespace nplex {
 namespace msgs {
 
-struct Acknowledge;
-struct AcknowledgeBuilder;
-
 struct Acl;
 struct AclBuilder;
 
@@ -37,11 +34,11 @@ struct LoginResponseBuilder;
 struct Message;
 struct MessageBuilder;
 
-struct Ping;
-struct PingBuilder;
+struct PingRequest;
+struct PingRequestBuilder;
 
-struct Pong;
-struct PongBuilder;
+struct PingResponse;
+struct PingResponseBuilder;
 
 struct Session;
 struct SessionBuilder;
@@ -72,6 +69,9 @@ struct SubmitResponseBuilder;
 
 struct Update;
 struct UpdateBuilder;
+
+struct UpdatesAck;
+struct UpdatesAckBuilder;
 
 struct UpdatesPush;
 struct UpdatesPushBuilder;
@@ -120,33 +120,30 @@ inline const char *EnumNameLoginCode(LoginCode e) {
 
 enum class MsgContent : uint8_t {
   NONE = 0,
-  PING = 1,
-  PONG = 2,
-  KEEPALIVE = 3,
-  ACKNOWLEDGE = 4,
-  LOGIN_REQUEST = 5,
-  LOGIN_RESPONSE = 6,
-  SNAPSHOT_REQUEST = 7,
-  SNAPSHOT_RESPONSE = 8,
-  SUBMIT_REQUEST = 9,
-  SUBMIT_RESPONSE = 10,
-  UPDATES_REQUEST = 11,
-  UPDATES_RESPONSE = 12,
-  UPDATES_PUSH = 13,
-  SESSIONS_REQUEST = 14,
-  SESSIONS_RESPONSE = 15,
-  SESSIONS_PUSH = 16,
+  KEEPALIVE = 1,
+  LOGIN_REQUEST = 2,
+  LOGIN_RESPONSE = 3,
+  SNAPSHOT_REQUEST = 4,
+  SNAPSHOT_RESPONSE = 5,
+  SUBMIT_REQUEST = 6,
+  SUBMIT_RESPONSE = 7,
+  UPDATES_REQUEST = 8,
+  UPDATES_RESPONSE = 9,
+  UPDATES_PUSH = 10,
+  UPDATES_ACK = 11,
+  SESSIONS_REQUEST = 12,
+  SESSIONS_RESPONSE = 13,
+  SESSIONS_PUSH = 14,
+  PING_REQUEST = 15,
+  PING_RESPONSE = 16,
   MIN = NONE,
-  MAX = SESSIONS_PUSH
+  MAX = PING_RESPONSE
 };
 
 inline const MsgContent (&EnumValuesMsgContent())[17] {
   static const MsgContent values[] = {
     MsgContent::NONE,
-    MsgContent::PING,
-    MsgContent::PONG,
     MsgContent::KEEPALIVE,
-    MsgContent::ACKNOWLEDGE,
     MsgContent::LOGIN_REQUEST,
     MsgContent::LOGIN_RESPONSE,
     MsgContent::SNAPSHOT_REQUEST,
@@ -156,9 +153,12 @@ inline const MsgContent (&EnumValuesMsgContent())[17] {
     MsgContent::UPDATES_REQUEST,
     MsgContent::UPDATES_RESPONSE,
     MsgContent::UPDATES_PUSH,
+    MsgContent::UPDATES_ACK,
     MsgContent::SESSIONS_REQUEST,
     MsgContent::SESSIONS_RESPONSE,
-    MsgContent::SESSIONS_PUSH
+    MsgContent::SESSIONS_PUSH,
+    MsgContent::PING_REQUEST,
+    MsgContent::PING_RESPONSE
   };
   return values;
 }
@@ -166,10 +166,7 @@ inline const MsgContent (&EnumValuesMsgContent())[17] {
 inline const char * const *EnumNamesMsgContent() {
   static const char * const names[18] = {
     "NONE",
-    "PING",
-    "PONG",
     "KEEPALIVE",
-    "ACKNOWLEDGE",
     "LOGIN_REQUEST",
     "LOGIN_RESPONSE",
     "SNAPSHOT_REQUEST",
@@ -179,16 +176,19 @@ inline const char * const *EnumNamesMsgContent() {
     "UPDATES_REQUEST",
     "UPDATES_RESPONSE",
     "UPDATES_PUSH",
+    "UPDATES_ACK",
     "SESSIONS_REQUEST",
     "SESSIONS_RESPONSE",
     "SESSIONS_PUSH",
+    "PING_REQUEST",
+    "PING_RESPONSE",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameMsgContent(MsgContent e) {
-  if (::flatbuffers::IsOutRange(e, MsgContent::NONE, MsgContent::SESSIONS_PUSH)) return "";
+  if (::flatbuffers::IsOutRange(e, MsgContent::NONE, MsgContent::PING_RESPONSE)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesMsgContent()[index];
 }
@@ -197,20 +197,8 @@ template<typename T> struct MsgContentTraits {
   static const MsgContent enum_value = MsgContent::NONE;
 };
 
-template<> struct MsgContentTraits<nplex::msgs::Ping> {
-  static const MsgContent enum_value = MsgContent::PING;
-};
-
-template<> struct MsgContentTraits<nplex::msgs::Pong> {
-  static const MsgContent enum_value = MsgContent::PONG;
-};
-
 template<> struct MsgContentTraits<nplex::msgs::KeepAlive> {
   static const MsgContent enum_value = MsgContent::KEEPALIVE;
-};
-
-template<> struct MsgContentTraits<nplex::msgs::Acknowledge> {
-  static const MsgContent enum_value = MsgContent::ACKNOWLEDGE;
 };
 
 template<> struct MsgContentTraits<nplex::msgs::LoginRequest> {
@@ -249,6 +237,10 @@ template<> struct MsgContentTraits<nplex::msgs::UpdatesPush> {
   static const MsgContent enum_value = MsgContent::UPDATES_PUSH;
 };
 
+template<> struct MsgContentTraits<nplex::msgs::UpdatesAck> {
+  static const MsgContent enum_value = MsgContent::UPDATES_ACK;
+};
+
 template<> struct MsgContentTraits<nplex::msgs::SessionsRequest> {
   static const MsgContent enum_value = MsgContent::SESSIONS_REQUEST;
 };
@@ -259,6 +251,14 @@ template<> struct MsgContentTraits<nplex::msgs::SessionsResponse> {
 
 template<> struct MsgContentTraits<nplex::msgs::SessionsPush> {
   static const MsgContent enum_value = MsgContent::SESSIONS_PUSH;
+};
+
+template<> struct MsgContentTraits<nplex::msgs::PingRequest> {
+  static const MsgContent enum_value = MsgContent::PING_REQUEST;
+};
+
+template<> struct MsgContentTraits<nplex::msgs::PingResponse> {
+  static const MsgContent enum_value = MsgContent::PING_RESPONSE;
 };
 
 template <bool B = false>
@@ -359,54 +359,6 @@ inline const char *EnumNameSubmitCode(SubmitCode e) {
   return EnumNamesSubmitCode()[index];
 }
 
-struct Acknowledge FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef AcknowledgeBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_ACK_SEQ = 4
-  };
-  uint64_t ack_seq() const {
-    return GetField<uint64_t>(VT_ACK_SEQ, 0);
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_ACK_SEQ, 8) &&
-           verifier.EndTable();
-  }
-};
-
-struct AcknowledgeBuilder {
-  typedef Acknowledge Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_ack_seq(uint64_t ack_seq) {
-    fbb_.AddElement<uint64_t>(Acknowledge::VT_ACK_SEQ, ack_seq, 0);
-  }
-  explicit AcknowledgeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<Acknowledge> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Acknowledge>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<Acknowledge> CreateAcknowledge(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t ack_seq = 0) {
-  AcknowledgeBuilder builder_(_fbb);
-  builder_.add_ack_seq(ack_seq);
-  return builder_.Finish();
-}
-
-struct Acknowledge::Traits {
-  using type = Acknowledge;
-  static auto constexpr Create = CreateAcknowledge;
-};
-
 struct Acl FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef AclBuilder Builder;
   struct Traits;
@@ -482,20 +434,20 @@ struct KeepAlive FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef KeepAliveBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CREV = 6
+    VT_CREV = 4,
+    VT_LAG = 6
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t crev() const {
     return GetField<uint64_t>(VT_CREV, 0);
+  }
+  uint32_t lag() const {
+    return GetField<uint32_t>(VT_LAG, 0);
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
+           VerifyField<uint32_t>(verifier, VT_LAG, 4) &&
            verifier.EndTable();
   }
 };
@@ -504,11 +456,11 @@ struct KeepAliveBuilder {
   typedef KeepAlive Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(KeepAlive::VT_SEQ, seq, 0);
-  }
   void add_crev(uint64_t crev) {
     fbb_.AddElement<uint64_t>(KeepAlive::VT_CREV, crev, 0);
+  }
+  void add_lag(uint32_t lag) {
+    fbb_.AddElement<uint32_t>(KeepAlive::VT_LAG, lag, 0);
   }
   explicit KeepAliveBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
@@ -523,11 +475,11 @@ struct KeepAliveBuilder {
 
 inline ::flatbuffers::Offset<KeepAlive> CreateKeepAlive(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
-    uint64_t crev = 0) {
+    uint64_t crev = 0,
+    uint32_t lag = 0) {
   KeepAliveBuilder builder_(_fbb);
   builder_.add_crev(crev);
-  builder_.add_seq(seq);
+  builder_.add_lag(lag);
   return builder_.Finish();
 }
 
@@ -712,19 +664,15 @@ struct LoginResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef LoginResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CODE = 8,
-    VT_REV0 = 10,
-    VT_CREV = 12,
-    VT_CAN_FORCE = 14,
-    VT_CAN_MONITOR = 16,
-    VT_KEEPALIVE = 18,
-    VT_PERMISSIONS = 20
+    VT_CID = 4,
+    VT_CODE = 6,
+    VT_REV0 = 8,
+    VT_CREV = 10,
+    VT_CAN_FORCE = 12,
+    VT_CAN_MONITOR = 14,
+    VT_KEEPALIVE = 16,
+    VT_PERMISSIONS = 18
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -752,7 +700,6 @@ struct LoginResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<int8_t>(verifier, VT_CODE, 1) &&
            VerifyField<uint64_t>(verifier, VT_REV0, 8) &&
@@ -771,9 +718,6 @@ struct LoginResponseBuilder {
   typedef LoginResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(LoginResponse::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(LoginResponse::VT_CID, cid, 0);
   }
@@ -811,7 +755,6 @@ struct LoginResponseBuilder {
 
 inline ::flatbuffers::Offset<LoginResponse> CreateLoginResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     nplex::msgs::LoginCode code = nplex::msgs::LoginCode::AUTHORIZED,
     uint64_t rev0 = 0,
@@ -824,7 +767,6 @@ inline ::flatbuffers::Offset<LoginResponse> CreateLoginResponse(
   builder_.add_crev(crev);
   builder_.add_rev0(rev0);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_permissions(permissions);
   builder_.add_keepalive(keepalive);
   builder_.add_can_monitor(can_monitor);
@@ -840,7 +782,6 @@ struct LoginResponse::Traits {
 
 inline ::flatbuffers::Offset<LoginResponse> CreateLoginResponseDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     nplex::msgs::LoginCode code = nplex::msgs::LoginCode::AUTHORIZED,
     uint64_t rev0 = 0,
@@ -852,7 +793,6 @@ inline ::flatbuffers::Offset<LoginResponse> CreateLoginResponseDirect(
   auto permissions__ = permissions ? _fbb.CreateVector<::flatbuffers::Offset<nplex::msgs::Acl>>(*permissions) : 0;
   return nplex::msgs::CreateLoginResponse(
       _fbb,
-      seq,
       cid,
       code,
       rev0,
@@ -877,17 +817,8 @@ struct Message FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     return GetPointer<const void *>(VT_CONTENT);
   }
   template<typename T> const T *content_as() const;
-  const nplex::msgs::Ping *content_as_PING() const {
-    return content_type() == nplex::msgs::MsgContent::PING ? static_cast<const nplex::msgs::Ping *>(content()) : nullptr;
-  }
-  const nplex::msgs::Pong *content_as_PONG() const {
-    return content_type() == nplex::msgs::MsgContent::PONG ? static_cast<const nplex::msgs::Pong *>(content()) : nullptr;
-  }
   const nplex::msgs::KeepAlive *content_as_KEEPALIVE() const {
     return content_type() == nplex::msgs::MsgContent::KEEPALIVE ? static_cast<const nplex::msgs::KeepAlive *>(content()) : nullptr;
-  }
-  const nplex::msgs::Acknowledge *content_as_ACKNOWLEDGE() const {
-    return content_type() == nplex::msgs::MsgContent::ACKNOWLEDGE ? static_cast<const nplex::msgs::Acknowledge *>(content()) : nullptr;
   }
   const nplex::msgs::LoginRequest *content_as_LOGIN_REQUEST() const {
     return content_type() == nplex::msgs::MsgContent::LOGIN_REQUEST ? static_cast<const nplex::msgs::LoginRequest *>(content()) : nullptr;
@@ -916,6 +847,9 @@ struct Message FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const nplex::msgs::UpdatesPush *content_as_UPDATES_PUSH() const {
     return content_type() == nplex::msgs::MsgContent::UPDATES_PUSH ? static_cast<const nplex::msgs::UpdatesPush *>(content()) : nullptr;
   }
+  const nplex::msgs::UpdatesAck *content_as_UPDATES_ACK() const {
+    return content_type() == nplex::msgs::MsgContent::UPDATES_ACK ? static_cast<const nplex::msgs::UpdatesAck *>(content()) : nullptr;
+  }
   const nplex::msgs::SessionsRequest *content_as_SESSIONS_REQUEST() const {
     return content_type() == nplex::msgs::MsgContent::SESSIONS_REQUEST ? static_cast<const nplex::msgs::SessionsRequest *>(content()) : nullptr;
   }
@@ -924,6 +858,12 @@ struct Message FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const nplex::msgs::SessionsPush *content_as_SESSIONS_PUSH() const {
     return content_type() == nplex::msgs::MsgContent::SESSIONS_PUSH ? static_cast<const nplex::msgs::SessionsPush *>(content()) : nullptr;
+  }
+  const nplex::msgs::PingRequest *content_as_PING_REQUEST() const {
+    return content_type() == nplex::msgs::MsgContent::PING_REQUEST ? static_cast<const nplex::msgs::PingRequest *>(content()) : nullptr;
+  }
+  const nplex::msgs::PingResponse *content_as_PING_RESPONSE() const {
+    return content_type() == nplex::msgs::MsgContent::PING_RESPONSE ? static_cast<const nplex::msgs::PingResponse *>(content()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -935,20 +875,8 @@ struct Message FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
 };
 
-template<> inline const nplex::msgs::Ping *Message::content_as<nplex::msgs::Ping>() const {
-  return content_as_PING();
-}
-
-template<> inline const nplex::msgs::Pong *Message::content_as<nplex::msgs::Pong>() const {
-  return content_as_PONG();
-}
-
 template<> inline const nplex::msgs::KeepAlive *Message::content_as<nplex::msgs::KeepAlive>() const {
   return content_as_KEEPALIVE();
-}
-
-template<> inline const nplex::msgs::Acknowledge *Message::content_as<nplex::msgs::Acknowledge>() const {
-  return content_as_ACKNOWLEDGE();
 }
 
 template<> inline const nplex::msgs::LoginRequest *Message::content_as<nplex::msgs::LoginRequest>() const {
@@ -987,6 +915,10 @@ template<> inline const nplex::msgs::UpdatesPush *Message::content_as<nplex::msg
   return content_as_UPDATES_PUSH();
 }
 
+template<> inline const nplex::msgs::UpdatesAck *Message::content_as<nplex::msgs::UpdatesAck>() const {
+  return content_as_UPDATES_ACK();
+}
+
 template<> inline const nplex::msgs::SessionsRequest *Message::content_as<nplex::msgs::SessionsRequest>() const {
   return content_as_SESSIONS_REQUEST();
 }
@@ -997,6 +929,14 @@ template<> inline const nplex::msgs::SessionsResponse *Message::content_as<nplex
 
 template<> inline const nplex::msgs::SessionsPush *Message::content_as<nplex::msgs::SessionsPush>() const {
   return content_as_SESSIONS_PUSH();
+}
+
+template<> inline const nplex::msgs::PingRequest *Message::content_as<nplex::msgs::PingRequest>() const {
+  return content_as_PING_REQUEST();
+}
+
+template<> inline const nplex::msgs::PingResponse *Message::content_as<nplex::msgs::PingResponse>() const {
+  return content_as_PING_RESPONSE();
 }
 
 struct MessageBuilder {
@@ -1036,8 +976,8 @@ struct Message::Traits {
   static auto constexpr Create = CreateMessage;
 };
 
-struct Ping FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef PingBuilder Builder;
+struct PingRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PingRequestBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CID = 4,
@@ -1059,55 +999,55 @@ struct Ping FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
 };
 
-struct PingBuilder {
-  typedef Ping Table;
+struct PingRequestBuilder {
+  typedef PingRequest Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
   void add_cid(uint64_t cid) {
-    fbb_.AddElement<uint64_t>(Ping::VT_CID, cid, 0);
+    fbb_.AddElement<uint64_t>(PingRequest::VT_CID, cid, 0);
   }
   void add_payload(::flatbuffers::Offset<::flatbuffers::String> payload) {
-    fbb_.AddOffset(Ping::VT_PAYLOAD, payload);
+    fbb_.AddOffset(PingRequest::VT_PAYLOAD, payload);
   }
-  explicit PingBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+  explicit PingRequestBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
   }
-  ::flatbuffers::Offset<Ping> Finish() {
+  ::flatbuffers::Offset<PingRequest> Finish() {
     const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Ping>(end);
+    auto o = ::flatbuffers::Offset<PingRequest>(end);
     return o;
   }
 };
 
-inline ::flatbuffers::Offset<Ping> CreatePing(
+inline ::flatbuffers::Offset<PingRequest> CreatePingRequest(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
     ::flatbuffers::Offset<::flatbuffers::String> payload = 0) {
-  PingBuilder builder_(_fbb);
+  PingRequestBuilder builder_(_fbb);
   builder_.add_cid(cid);
   builder_.add_payload(payload);
   return builder_.Finish();
 }
 
-struct Ping::Traits {
-  using type = Ping;
-  static auto constexpr Create = CreatePing;
+struct PingRequest::Traits {
+  using type = PingRequest;
+  static auto constexpr Create = CreatePingRequest;
 };
 
-inline ::flatbuffers::Offset<Ping> CreatePingDirect(
+inline ::flatbuffers::Offset<PingRequest> CreatePingRequestDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
     const char *payload = nullptr) {
   auto payload__ = payload ? _fbb.CreateString(payload) : 0;
-  return nplex::msgs::CreatePing(
+  return nplex::msgs::CreatePingRequest(
       _fbb,
       cid,
       payload__);
 }
 
-struct Pong FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef PongBuilder Builder;
+struct PingResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PingResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CID = 4,
@@ -1129,48 +1069,48 @@ struct Pong FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
 };
 
-struct PongBuilder {
-  typedef Pong Table;
+struct PingResponseBuilder {
+  typedef PingResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
   void add_cid(uint64_t cid) {
-    fbb_.AddElement<uint64_t>(Pong::VT_CID, cid, 0);
+    fbb_.AddElement<uint64_t>(PingResponse::VT_CID, cid, 0);
   }
   void add_payload(::flatbuffers::Offset<::flatbuffers::String> payload) {
-    fbb_.AddOffset(Pong::VT_PAYLOAD, payload);
+    fbb_.AddOffset(PingResponse::VT_PAYLOAD, payload);
   }
-  explicit PongBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+  explicit PingResponseBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
   }
-  ::flatbuffers::Offset<Pong> Finish() {
+  ::flatbuffers::Offset<PingResponse> Finish() {
     const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<Pong>(end);
+    auto o = ::flatbuffers::Offset<PingResponse>(end);
     return o;
   }
 };
 
-inline ::flatbuffers::Offset<Pong> CreatePong(
+inline ::flatbuffers::Offset<PingResponse> CreatePingResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
     ::flatbuffers::Offset<::flatbuffers::String> payload = 0) {
-  PongBuilder builder_(_fbb);
+  PingResponseBuilder builder_(_fbb);
   builder_.add_cid(cid);
   builder_.add_payload(payload);
   return builder_.Finish();
 }
 
-struct Pong::Traits {
-  using type = Pong;
-  static auto constexpr Create = CreatePong;
+struct PingResponse::Traits {
+  using type = PingResponse;
+  static auto constexpr Create = CreatePingResponse;
 };
 
-inline ::flatbuffers::Offset<Pong> CreatePongDirect(
+inline ::flatbuffers::Offset<PingResponse> CreatePingResponseDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
     const char *payload = nullptr) {
   auto payload__ = payload ? _fbb.CreateString(payload) : 0;
-  return nplex::msgs::CreatePong(
+  return nplex::msgs::CreatePingResponse(
       _fbb,
       cid,
       payload__);
@@ -1278,14 +1218,10 @@ struct SessionsPush FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SessionsPushBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
-    VT_SESSION = 10
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_SESSION = 8
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -1298,7 +1234,6 @@ struct SessionsPush FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
            VerifyOffsetRequired(verifier, VT_SESSION) &&
@@ -1311,9 +1246,6 @@ struct SessionsPushBuilder {
   typedef SessionsPush Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(SessionsPush::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(SessionsPush::VT_CID, cid, 0);
   }
@@ -1337,14 +1269,12 @@ struct SessionsPushBuilder {
 
 inline ::flatbuffers::Offset<SessionsPush> CreateSessionsPush(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     ::flatbuffers::Offset<nplex::msgs::Session> session = 0) {
   SessionsPushBuilder builder_(_fbb);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_session(session);
   return builder_.Finish();
 }
@@ -1416,14 +1346,10 @@ struct SessionsResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SessionsResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
-    VT_SESSIONS = 10
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_SESSIONS = 8
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -1436,7 +1362,6 @@ struct SessionsResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
            VerifyOffset(verifier, VT_SESSIONS) &&
@@ -1450,9 +1375,6 @@ struct SessionsResponseBuilder {
   typedef SessionsResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(SessionsResponse::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(SessionsResponse::VT_CID, cid, 0);
   }
@@ -1475,14 +1397,12 @@ struct SessionsResponseBuilder {
 
 inline ::flatbuffers::Offset<SessionsResponse> CreateSessionsResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::Session>>> sessions = 0) {
   SessionsResponseBuilder builder_(_fbb);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_sessions(sessions);
   return builder_.Finish();
 }
@@ -1494,14 +1414,12 @@ struct SessionsResponse::Traits {
 
 inline ::flatbuffers::Offset<SessionsResponse> CreateSessionsResponseDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     const std::vector<::flatbuffers::Offset<nplex::msgs::Session>> *sessions = nullptr) {
   auto sessions__ = sessions ? _fbb.CreateVector<::flatbuffers::Offset<nplex::msgs::Session>>(*sessions) : 0;
   return nplex::msgs::CreateSessionsResponse(
       _fbb,
-      seq,
       cid,
       crev,
       sessions__);
@@ -1652,16 +1570,12 @@ struct SnapshotResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SnapshotResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
-    VT_REV0 = 10,
-    VT_ACCEPTED = 12,
-    VT_SNAPSHOT = 14
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_REV0 = 8,
+    VT_ACCEPTED = 10,
+    VT_SNAPSHOT = 12
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -1680,7 +1594,6 @@ struct SnapshotResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
            VerifyField<uint64_t>(verifier, VT_REV0, 8) &&
@@ -1695,9 +1608,6 @@ struct SnapshotResponseBuilder {
   typedef SnapshotResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(SnapshotResponse::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(SnapshotResponse::VT_CID, cid, 0);
   }
@@ -1726,7 +1636,6 @@ struct SnapshotResponseBuilder {
 
 inline ::flatbuffers::Offset<SnapshotResponse> CreateSnapshotResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     uint64_t rev0 = 0,
@@ -1736,7 +1645,6 @@ inline ::flatbuffers::Offset<SnapshotResponse> CreateSnapshotResponse(
   builder_.add_rev0(rev0);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_snapshot(snapshot);
   builder_.add_accepted(accepted);
   return builder_.Finish();
@@ -1752,7 +1660,7 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_CID = 4,
-    VT_CREV = 6,
+    VT_UREV = 6,
     VT_TX_TYPE = 8,
     VT_UPSERTS = 10,
     VT_DELETES = 12,
@@ -1762,8 +1670,8 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
-  uint64_t crev() const {
-    return GetField<uint64_t>(VT_CREV, 0);
+  uint64_t urev() const {
+    return GetField<uint64_t>(VT_UREV, 0);
   }
   uint32_t tx_type() const {
     return GetField<uint32_t>(VT_TX_TYPE, 0);
@@ -1784,7 +1692,7 @@ struct SubmitRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
-           VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
+           VerifyField<uint64_t>(verifier, VT_UREV, 8) &&
            VerifyField<uint32_t>(verifier, VT_TX_TYPE, 4) &&
            VerifyOffset(verifier, VT_UPSERTS) &&
            verifier.VerifyVector(upserts()) &&
@@ -1807,8 +1715,8 @@ struct SubmitRequestBuilder {
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(SubmitRequest::VT_CID, cid, 0);
   }
-  void add_crev(uint64_t crev) {
-    fbb_.AddElement<uint64_t>(SubmitRequest::VT_CREV, crev, 0);
+  void add_urev(uint64_t urev) {
+    fbb_.AddElement<uint64_t>(SubmitRequest::VT_UREV, urev, 0);
   }
   void add_tx_type(uint32_t tx_type) {
     fbb_.AddElement<uint32_t>(SubmitRequest::VT_TX_TYPE, tx_type, 0);
@@ -1839,14 +1747,14 @@ struct SubmitRequestBuilder {
 inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequest(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
-    uint64_t crev = 0,
+    uint64_t urev = 0,
     uint32_t tx_type = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::KeyValue>>> upserts = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> deletes = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> depends = 0,
     bool force = false) {
   SubmitRequestBuilder builder_(_fbb);
-  builder_.add_crev(crev);
+  builder_.add_urev(urev);
   builder_.add_cid(cid);
   builder_.add_depends(depends);
   builder_.add_deletes(deletes);
@@ -1864,7 +1772,7 @@ struct SubmitRequest::Traits {
 inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequestDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t cid = 0,
-    uint64_t crev = 0,
+    uint64_t urev = 0,
     uint32_t tx_type = 0,
     const std::vector<::flatbuffers::Offset<nplex::msgs::KeyValue>> *upserts = nullptr,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *deletes = nullptr,
@@ -1876,7 +1784,7 @@ inline ::flatbuffers::Offset<SubmitRequest> CreateSubmitRequestDirect(
   return nplex::msgs::CreateSubmitRequest(
       _fbb,
       cid,
-      crev,
+      urev,
       tx_type,
       upserts__,
       deletes__,
@@ -1888,15 +1796,11 @@ struct SubmitResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SubmitResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
-    VT_CODE = 10,
-    VT_EREV = 12
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_CODE = 8,
+    VT_EREV = 10
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -1912,7 +1816,6 @@ struct SubmitResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
            VerifyField<int8_t>(verifier, VT_CODE, 1) &&
@@ -1925,9 +1828,6 @@ struct SubmitResponseBuilder {
   typedef SubmitResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(SubmitResponse::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(SubmitResponse::VT_CID, cid, 0);
   }
@@ -1953,7 +1853,6 @@ struct SubmitResponseBuilder {
 
 inline ::flatbuffers::Offset<SubmitResponse> CreateSubmitResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     nplex::msgs::SubmitCode code = nplex::msgs::SubmitCode::ACCEPTED,
@@ -1962,7 +1861,6 @@ inline ::flatbuffers::Offset<SubmitResponse> CreateSubmitResponse(
   builder_.add_erev(erev);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_code(code);
   return builder_.Finish();
 }
@@ -2097,23 +1995,71 @@ inline ::flatbuffers::Offset<Update> CreateUpdateDirect(
       deletes__);
 }
 
+struct UpdatesAck FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef UpdatesAckBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_UREV = 4
+  };
+  uint64_t urev() const {
+    return GetField<uint64_t>(VT_UREV, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_UREV, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct UpdatesAckBuilder {
+  typedef UpdatesAck Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_urev(uint64_t urev) {
+    fbb_.AddElement<uint64_t>(UpdatesAck::VT_UREV, urev, 0);
+  }
+  explicit UpdatesAckBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<UpdatesAck> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<UpdatesAck>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<UpdatesAck> CreateUpdatesAck(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t urev = 0) {
+  UpdatesAckBuilder builder_(_fbb);
+  builder_.add_urev(urev);
+  return builder_.Finish();
+}
+
+struct UpdatesAck::Traits {
+  using type = UpdatesAck;
+  static auto constexpr Create = CreateUpdatesAck;
+};
+
 struct UpdatesPush FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef UpdatesPushBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_UREV = 8,
     VT_UPDATES = 10
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
   uint64_t crev() const {
     return GetField<uint64_t>(VT_CREV, 0);
+  }
+  uint64_t urev() const {
+    return GetField<uint64_t>(VT_UREV, 0);
   }
   const ::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::Update>> *updates() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::Update>> *>(VT_UPDATES);
@@ -2121,9 +2067,9 @@ struct UpdatesPush FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
+           VerifyField<uint64_t>(verifier, VT_UREV, 8) &&
            VerifyOffset(verifier, VT_UPDATES) &&
            verifier.VerifyVector(updates()) &&
            verifier.VerifyVectorOfTables(updates()) &&
@@ -2135,14 +2081,14 @@ struct UpdatesPushBuilder {
   typedef UpdatesPush Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(UpdatesPush::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(UpdatesPush::VT_CID, cid, 0);
   }
   void add_crev(uint64_t crev) {
     fbb_.AddElement<uint64_t>(UpdatesPush::VT_CREV, crev, 0);
+  }
+  void add_urev(uint64_t urev) {
+    fbb_.AddElement<uint64_t>(UpdatesPush::VT_UREV, urev, 0);
   }
   void add_updates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::Update>>> updates) {
     fbb_.AddOffset(UpdatesPush::VT_UPDATES, updates);
@@ -2160,14 +2106,14 @@ struct UpdatesPushBuilder {
 
 inline ::flatbuffers::Offset<UpdatesPush> CreateUpdatesPush(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
+    uint64_t urev = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<nplex::msgs::Update>>> updates = 0) {
   UpdatesPushBuilder builder_(_fbb);
+  builder_.add_urev(urev);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_updates(updates);
   return builder_.Finish();
 }
@@ -2179,16 +2125,16 @@ struct UpdatesPush::Traits {
 
 inline ::flatbuffers::Offset<UpdatesPush> CreateUpdatesPushDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
+    uint64_t urev = 0,
     const std::vector<::flatbuffers::Offset<nplex::msgs::Update>> *updates = nullptr) {
   auto updates__ = updates ? _fbb.CreateVector<::flatbuffers::Offset<nplex::msgs::Update>>(*updates) : 0;
   return nplex::msgs::CreateUpdatesPush(
       _fbb,
-      seq,
       cid,
       crev,
+      urev,
       updates__);
 }
 
@@ -2254,15 +2200,11 @@ struct UpdatesResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef UpdatesResponseBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_SEQ = 4,
-    VT_CID = 6,
-    VT_CREV = 8,
-    VT_REV0 = 10,
-    VT_ACCEPTED = 12
+    VT_CID = 4,
+    VT_CREV = 6,
+    VT_REV0 = 8,
+    VT_ACCEPTED = 10
   };
-  uint64_t seq() const {
-    return GetField<uint64_t>(VT_SEQ, 0);
-  }
   uint64_t cid() const {
     return GetField<uint64_t>(VT_CID, 0);
   }
@@ -2278,7 +2220,6 @@ struct UpdatesResponse FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
-           VerifyField<uint64_t>(verifier, VT_SEQ, 8) &&
            VerifyField<uint64_t>(verifier, VT_CID, 8) &&
            VerifyField<uint64_t>(verifier, VT_CREV, 8) &&
            VerifyField<uint64_t>(verifier, VT_REV0, 8) &&
@@ -2291,9 +2232,6 @@ struct UpdatesResponseBuilder {
   typedef UpdatesResponse Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_seq(uint64_t seq) {
-    fbb_.AddElement<uint64_t>(UpdatesResponse::VT_SEQ, seq, 0);
-  }
   void add_cid(uint64_t cid) {
     fbb_.AddElement<uint64_t>(UpdatesResponse::VT_CID, cid, 0);
   }
@@ -2319,7 +2257,6 @@ struct UpdatesResponseBuilder {
 
 inline ::flatbuffers::Offset<UpdatesResponse> CreateUpdatesResponse(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    uint64_t seq = 0,
     uint64_t cid = 0,
     uint64_t crev = 0,
     uint64_t rev0 = 0,
@@ -2328,7 +2265,6 @@ inline ::flatbuffers::Offset<UpdatesResponse> CreateUpdatesResponse(
   builder_.add_rev0(rev0);
   builder_.add_crev(crev);
   builder_.add_cid(cid);
-  builder_.add_seq(seq);
   builder_.add_accepted(accepted);
   return builder_.Finish();
 }
@@ -2344,20 +2280,8 @@ inline bool VerifyMsgContent(::flatbuffers::VerifierTemplate<B> &verifier, const
     case MsgContent::NONE: {
       return true;
     }
-    case MsgContent::PING: {
-      auto ptr = reinterpret_cast<const nplex::msgs::Ping *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case MsgContent::PONG: {
-      auto ptr = reinterpret_cast<const nplex::msgs::Pong *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
     case MsgContent::KEEPALIVE: {
       auto ptr = reinterpret_cast<const nplex::msgs::KeepAlive *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
-    case MsgContent::ACKNOWLEDGE: {
-      auto ptr = reinterpret_cast<const nplex::msgs::Acknowledge *>(obj);
       return verifier.VerifyTable(ptr);
     }
     case MsgContent::LOGIN_REQUEST: {
@@ -2396,6 +2320,10 @@ inline bool VerifyMsgContent(::flatbuffers::VerifierTemplate<B> &verifier, const
       auto ptr = reinterpret_cast<const nplex::msgs::UpdatesPush *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case MsgContent::UPDATES_ACK: {
+      auto ptr = reinterpret_cast<const nplex::msgs::UpdatesAck *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     case MsgContent::SESSIONS_REQUEST: {
       auto ptr = reinterpret_cast<const nplex::msgs::SessionsRequest *>(obj);
       return verifier.VerifyTable(ptr);
@@ -2406,6 +2334,14 @@ inline bool VerifyMsgContent(::flatbuffers::VerifierTemplate<B> &verifier, const
     }
     case MsgContent::SESSIONS_PUSH: {
       auto ptr = reinterpret_cast<const nplex::msgs::SessionsPush *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case MsgContent::PING_REQUEST: {
+      auto ptr = reinterpret_cast<const nplex::msgs::PingRequest *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case MsgContent::PING_RESPONSE: {
+      auto ptr = reinterpret_cast<const nplex::msgs::PingResponse *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

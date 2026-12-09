@@ -17,30 +17,41 @@ static constexpr std::size_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
 // Maximum time (in millis) for an update task
 static constexpr std::uint64_t UPDATE_TASK_MAX_MILLIS = 250;
 // Special value representing an undefined lag.
-static constexpr std::uint64_t NAN_LAG = UINT64_MAX;
-// Factor used to detect rogue clients.
-static constexpr std::size_t KEEPALIVE_FACTOR = 8;
+static constexpr std::uint32_t NAN_LAG = UINT32_MAX;
+// Maximum number of pending acknowledgements
+static constexpr std::size_t MAX_PENDING_ACKS = 1024;
 
 // ==========================================================
 // Internal (static) functions
 // ==========================================================
 
+static void trace_input_msg(const std::string &session_id, const nplex::msgs::Message *msg)
+{
+    using namespace nplex::msgs;
+
+    if (msg->content_type() == MsgContent::UPDATES_ACK)
+        LOG_TRACE("Received {} from {}", EnumNameMsgContent(msg->content_type()), session_id);
+    else
+        LOG_DEBUG("Received {} from {}", EnumNameMsgContent(msg->content_type()), session_id);
+}
+
 static void trace_output_msg(const std::string &session_id, const DetachedBuffer &buf)
 {
     using namespace nplex;
+    using namespace nplex::msgs;
 
     auto bytes = buf.size();
 
     if (bytes == 0)
         return;
 
-    auto msg = fb::GetRoot<msgs::Message>(buf.data());
+    auto msg = fb::GetRoot<Message>(buf.data());
     auto type = msg->content_type();
 
-    if (type == msgs::MsgContent::KEEPALIVE)
-        LOG_TRACE("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
+    if (type == MsgContent::KEEPALIVE)
+        LOG_TRACE("Sent {} to {} ({})", EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
     else
-        LOG_DEBUG("Sent {} to {} ({})", msgs::EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
+        LOG_DEBUG("Sent {} to {} ({})", EnumNameMsgContent(type), session_id, bytes_to_string(bytes));
 }
 
 const char * to_string(const nplex::session_t::status_e &status)
@@ -82,7 +93,7 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) : m
     });
 }
 
-std::uint64_t nplex::session_t::lag() const
+std::uint32_t nplex::session_t::lag() const
 {
     // Case: last persisted rev not yet sent (out-of-sync)
     if (m_last_processed_rev != m_context->last_persisted_rev())
@@ -97,7 +108,7 @@ std::uint64_t nplex::session_t::lag() const
         return 0;
 
     // Computes lag
-    return ::millis() - m_pending_acks.front().millis();
+    return static_cast<std::uint32_t>(::millis() - m_pending_acks.front().millis());
 }
 
 void nplex::session_t::release()
@@ -125,37 +136,29 @@ void nplex::session_t::shutdown(int rc)
     m_con.shutdown(rc);
 }
 
-std::uint64_t nplex::session_t::next_seq(bool force_last)
+void nplex::session_t::enqueue_pending_ack()
 {
-    m_seq++;
+    while (m_pending_acks.size() >= MAX_PENDING_ACKS)
+        m_pending_acks.pop();
 
-    bool is_last = (force_last || m_last_processed_rev == m_context->last_persisted_rev());
+    auto urev = m_last_processed_rev;
+    
+    assert(urev);
+    assert(m_pending_acks.empty() || m_pending_acks.back().rev() < urev);
 
-    if (!is_last)
-    {
-        m_pending_acks.clear();
-        return m_seq;
-    }
-
-    auto current_millis = ::millis();
-
-    m_pending_acks.push({m_seq, m_last_processed_rev, current_millis});
-
-    // Protect against clients that do not acknowledge messages.
-    if (m_pending_acks.size() > 1)
-    { 
-        if (current_millis - m_pending_acks.front().millis() > KEEPALIVE_FACTOR * m_params.keepalive_millis)
-            disconnect(ERR_CONNECTION_LOST);
-    }
-
-    return m_seq;
+    m_pending_acks.push({urev, ::millis()});
 }
 
-void nplex::session_t::acknowledge_seq(std::uint64_t seq)
+void nplex::session_t::dequeue_pending_ack(rev_t urev)
 {
+    if (m_context->last_persisted_rev() < urev) {
+        disconnect(ERR_OUT_OF_SYNC);
+        return;
+    }
+
     pending_ack_t last_ack{};
 
-    while (!m_pending_acks.empty() && m_pending_acks.front().seq() <= seq)
+    while (!m_pending_acks.empty() && m_pending_acks.front().rev() <= urev)
         last_ack = m_pending_acks.pop();
 
     if (!last_ack)
@@ -164,25 +167,7 @@ void nplex::session_t::acknowledge_seq(std::uint64_t seq)
     m_last_acked_rev = last_ack.rev();
 
     // Session becomes LIVE once the update representing the last_persisted_rev at send
-    // time is acknowledged. Client side uses the same criterion (crev == upd.rev).
-    if (m_status == status_e::CATCHING_UP)
-        set_status(status_e::LIVE);
-}
-
-void nplex::session_t::acknowledge_rev(rev_t rev)
-{
-    pending_ack_t last_ack{};
-
-    while (!m_pending_acks.empty() && m_pending_acks.front().rev() <= rev)
-        last_ack = m_pending_acks.pop();
-
-    if (!last_ack)
-        return;
-
-    m_last_acked_rev = last_ack.rev();
-
-    // Session becomes LIVE once the update representing the last_persisted_rev at send
-    // time is acknowledged. Client side uses the same criterion (crev == upd.rev).
+    // time is acknowledged. Client side uses the same criterion (crev == urev).
     if (m_status == status_e::CATCHING_UP)
         set_status(status_e::LIVE);
 }
@@ -265,16 +250,16 @@ void nplex::session_t::process_request(const msgs::Message *msg)
         return;
     }
 
-    LOG_DEBUG("Received {} from {}", msgs::EnumNameMsgContent(msg->content_type()), m_id);
+    trace_input_msg(m_id, msg);
 
     switch (msg->content_type())
     {
-        case msgs::MsgContent::ACKNOWLEDGE:
-            process_acknowledge(msg->content_as_ACKNOWLEDGE());
+        case msgs::MsgContent::UPDATES_ACK:
+            process_updates_ack(msg->content_as_UPDATES_ACK());
             break;
 
-        case msgs::MsgContent::PING:
-            process_ping(msg->content_as_PING());
+        case msgs::MsgContent::PING_REQUEST:
+            process_ping_request(msg->content_as_PING_REQUEST());
             break;
 
         case msgs::MsgContent::LOGIN_REQUEST:
@@ -312,7 +297,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     if (req->schema() != SCHEMA3_HASH) {
         send(
             create_login_response(
-                next_seq(),
                 req->cid(), 
                 msgs::LoginCode::UNSUPPORTED_API
             ) 
@@ -324,7 +308,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     if (!req->username() || !req->password()) {
         send(
             create_login_response(
-                next_seq(),
                 req->cid(), 
                 msgs::LoginCode::INVALID_CREDENTIALS
             ) 
@@ -337,7 +320,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     if (!usr) {
         send(
             create_login_response(
-                next_seq(),
                 req->cid(), 
                 msgs::LoginCode::INVALID_CREDENTIALS
             ) 
@@ -349,7 +331,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     if (usr->password != req->password()->str()) {
         send(
             create_login_response(
-                next_seq(),
                 req->cid(), 
                 msgs::LoginCode::INVALID_CREDENTIALS
             ) 
@@ -361,7 +342,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
     if (usr->params.max_connections && usr->num_connections >= usr->params.max_connections) {
         send(
             create_login_response(
-                next_seq(),
                 req->cid(), 
                 msgs::LoginCode::TOO_MANY_CONNECTIONS
             ) 
@@ -384,7 +364,6 @@ void nplex::session_t::process_login_request(const msgs::LoginRequest *req)
 
     send(
         create_login_response(
-            next_seq(),
             req->cid(), 
             msgs::LoginCode::AUTHORIZED,
             m_context->minimum_rev(),
@@ -416,7 +395,6 @@ void nplex::session_t::process_snapshot_request(const msgs::SnapshotRequest *req
     {
         send_buffered_msg(
             create_snapshot_response_reject(
-                next_seq(),
                 cid,
                 m_context->last_persisted_rev(),
                 m_context->minimum_rev()
@@ -432,7 +410,7 @@ void nplex::session_t::process_snapshot_request(const msgs::SnapshotRequest *req
         auto snapshot = m_context->store().snapshot(m_user);
         snapshot_response_builder_t builder;
         builder.set_snapshot(snapshot);
-        auto buf = builder.finish(next_seq(), cid, m_context->last_persisted_rev(), m_context->minimum_rev());
+        auto buf = builder.finish(cid, m_context->last_persisted_rev(), m_context->minimum_rev());
         send(std::move(buf));
         return;
     }
@@ -471,7 +449,6 @@ void nplex::session_t::process_updates_request(const msgs::UpdatesRequest *req)
     {
         send_buffered_msg(
             create_updates_response(
-                next_seq(),
                 cid,
                 m_context->last_persisted_rev(),
                 m_context->minimum_rev(),
@@ -488,7 +465,6 @@ void nplex::session_t::process_updates_request(const msgs::UpdatesRequest *req)
 
     send_buffered_msg(
         create_updates_response(
-            next_seq(),
             cid,
             m_context->last_persisted_rev(),
             m_context->minimum_rev(),
@@ -496,6 +472,7 @@ void nplex::session_t::process_updates_request(const msgs::UpdatesRequest *req)
         )
     );
 
+    enqueue_pending_ack();
     set_status(status_e::CATCHING_UP);
     do_sync(m_updates_cid);
 }
@@ -515,7 +492,7 @@ void nplex::session_t::process_sessions_request(const msgs::SessionsRequest *req
     if (!m_user->params.can_monitor)
     {
         m_sessions_cid = 0;
-        send_buffered_msg(builder.finish(next_seq(), cid, crev));
+        send_buffered_msg(builder.finish(cid, crev));
         return;
     }
 
@@ -525,7 +502,7 @@ void nplex::session_t::process_sessions_request(const msgs::SessionsRequest *req
     for (const auto &session : m_context->sessions())
         builder.append(session);
 
-    send_buffered_msg(builder.finish(next_seq(), cid, crev));
+    send_buffered_msg(builder.finish(cid, crev));
 }
 
 void nplex::session_t::process_submit_request(const nplex::msgs::SubmitRequest *req)
@@ -535,18 +512,17 @@ void nplex::session_t::process_submit_request(const nplex::msgs::SubmitRequest *
         return;
     }
 
-    acknowledge_rev(req->crev());
-
     if (m_status != status_e::LIVE) {
         disconnect(ERR_MSG_UNEXPECTED);
         return;
     }
 
+    dequeue_pending_ack(req->urev());
+
     auto [rc, erev] = m_context->try_commit(req, m_user);
 
     send_buffered_msg(
         create_submit_response(
-            next_seq(),
             req->cid(), 
             m_context->last_persisted_rev(),
             rc,
@@ -555,15 +531,15 @@ void nplex::session_t::process_submit_request(const nplex::msgs::SubmitRequest *
     );
 }
 
-void nplex::session_t::process_acknowledge(const nplex::msgs::Acknowledge *resp)
+void nplex::session_t::process_updates_ack(const nplex::msgs::UpdatesAck *resp)
 {
-    acknowledge_seq(resp->ack_seq());
+    dequeue_pending_ack(resp->urev());
 }
 
-void nplex::session_t::process_ping(const nplex::msgs::Ping *req)
+void nplex::session_t::process_ping_request(const nplex::msgs::PingRequest *req)
 {
     send_buffered_msg(
-        create_pong_msg(
+        create_ping_response(
             req->cid(), 
             (req->payload() ? req->payload()->str() : "")
         )
@@ -642,7 +618,7 @@ const char * nplex::session_t::strerror() const
         case ERR_MAX_CONN: return "maximum total connections reached";
         case ERR_UNSUPPORTED_API: return "unsupported API version";
         case ERR_SYNC_LOST: return "sync lost";
-        case ERR_CONNECTION_LOST: return "connection lost";
+        case ERR_OUT_OF_SYNC: return "out of sync";
         case ERR_DATA_RETRIEVAL: return "data retrieval error";
         default: return "unknown error";
     }
@@ -664,7 +640,7 @@ void nplex::session_t::send_keepalive()
 
     // Send keepalive message
     rev_t crev = m_context->last_persisted_rev();
-    send(create_keepalive_msg(next_seq(), crev));
+    send(create_keepalive_msg(crev, lag()));
 }
 
 void nplex::session_t::process_build_snapshot_task_result(std::size_t cid, build_snapshot_task_t *task)
@@ -679,7 +655,7 @@ void nplex::session_t::process_build_snapshot_task_result(std::size_t cid, build
         return;
     }
 
-    auto buf = task->builder.finish(next_seq(), cid, m_context->last_persisted_rev(), m_context->minimum_rev());
+    auto buf = task->builder.finish(cid, m_context->last_persisted_rev(), m_context->minimum_rev());
 
     send_buffered_msg(std::move(buf));
     flush_buffered_msgs();
@@ -704,21 +680,22 @@ void nplex::session_t::process_read_updates_task_result(std::size_t cid, read_up
         return;
     }
 
+    assert(m_status == status_e::LIVE || m_status == status_e::CATCHING_UP);
     assert(m_last_processed_rev == 0 || m_last_processed_rev + 1 == task->rev);
 
     rev_t crev = m_context->last_persisted_rev();
 
     for (auto &msg : task->msgs)
     {
-        if (msg.empty())
-            continue;
+        assert(msg.first_rev());
+        assert(msg.first_rev() <= msg.last_rev());
+        assert(msg.last_rev() <= crev);
+        assert(m_last_processed_rev < msg.first_rev());
 
-        assert(msg.initial_rev() <= msg.last_rev());
-        assert(m_last_processed_rev < msg.initial_rev());
         m_last_processed_rev = msg.last_rev();
 
-        bool is_catching_up = (m_status == status_e::CATCHING_UP);
-        auto buf = msg.finish(next_seq(), m_updates_cid, crev, is_catching_up);
+        enqueue_pending_ack();
+        auto buf = msg.finish(m_updates_cid, crev);
         send_buffered_msg(std::move(buf));
     }
 
@@ -774,12 +751,10 @@ void nplex::session_t::push_updates(std::span<const update_t> updates)
 
         total_bytes += builder.bytes();
 
-        bool is_catching_up = (m_status == status_e::CATCHING_UP);
-
-        if (!builder.empty() || is_catching_up)
+        if (!builder.empty() || m_status == status_e::CATCHING_UP)
         {
-            bool force_last = (m_status == status_e::LIVE);
-            auto buf = builder.finish(next_seq(force_last), m_updates_cid, crev, is_catching_up);
+            enqueue_pending_ack();
+            auto buf = builder.finish(m_updates_cid, crev);
             send_buffered_msg(std::move(buf));
         }
     }
@@ -797,7 +772,6 @@ void nplex::session_t::push_session(const session_ptr &session)
 
     send(
         create_sessions_push(
-            next_seq(),
             m_sessions_cid,
             m_context->last_persisted_rev(),
             session

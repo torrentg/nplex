@@ -42,7 +42,7 @@
     * At main store load and update (no filtered stores)
     * At journal catalog creation
     * At snapshot catalog creation
-* Document features
+* Document features and details
   - Keepalive
   - Lag detection
   - Output queue max bytes
@@ -53,5 +53,6 @@
   - Hash in network messages (crc32)
 * create connection_test
 * Update catalogs every X seconds (configurable)
-* Add all configurable parameters as 'hidden' parameters (see input-queue-max-bytes)
-* Add connection-lost feature?
+* Add all configurable parameters as 'hidden' parameters
+  - Similar to input-queue-max-bytes
+  - See static constexpr definitions in session.cpp

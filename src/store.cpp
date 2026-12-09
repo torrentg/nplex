@@ -220,12 +220,12 @@ nplex::msgs::SubmitCode nplex::store_t::try_commit(const user_ptr &user, const m
     if (!msg)
         return msgs::SubmitCode::INVALID_MESSAGE;
 
-    rev_t crev = msg->crev();
+    rev_t urev = msg->urev();
 
-    if (crev > m_rev)
+    if (urev > m_rev)
         return msgs::SubmitCode::ERROR_INVALID_REVISION;
 
-    if (crev < m_min_rev)
+    if (urev < m_min_rev)
         return msgs::SubmitCode::REJECTED_OLD_REVISION;
 
     upd.meta = nullptr;
@@ -250,8 +250,8 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
     auto upserts = msg->upserts();
     auto deletes = msg->deletes();
     auto depends = msg->depends();
-    rev_t crev = msg->crev();
-
+    rev_t urev = msg->urev();
+    
     if (upserts)
     {
         for (auto keyval : *upserts)
@@ -277,7 +277,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
                 if (!user->is_authorized(CRUD_CREATE, keyval->key()->c_str()))
                     return msgs::SubmitCode::REJECTED_PERMISSION;
 
-                if (!forced && it->second->rev() > crev)
+                if (!forced && it->second->rev() > urev)
                     return msgs::SubmitCode::REJECTED_INTEGRITY;
             }
             else
@@ -285,7 +285,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
                 if (!user->is_authorized(CRUD_UPDATE, keyval->key()->c_str()))
                     return msgs::SubmitCode::REJECTED_PERMISSION;
 
-                if (!forced && it->second->rev() > crev)
+                if (!forced && it->second->rev() > urev)
                     return msgs::SubmitCode::REJECTED_INTEGRITY;
             }
 
@@ -315,7 +315,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
             if (it == m_data.end())
                 continue;
 
-            if (!forced && it->second->rev() > crev)
+            if (!forced && it->second->rev() > urev)
                 return msgs::SubmitCode::REJECTED_INTEGRITY;
 
             upd.deletes.emplace_back(it->first);
@@ -354,7 +354,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
                     continue;
                 }
 
-                if (it->second->rev() > crev)
+                if (it->second->rev() > urev)
                     return msgs::SubmitCode::REJECTED_DEPENDENCY;
 
                 ++it;

@@ -36,16 +36,13 @@ class session_t : public std::enable_shared_from_this<session_t>
     {
       public:
         pending_ack_t() = default;
-        pending_ack_t(std::uint64_t seq, rev_t rev, std::uint64_t millis)
-            : m_seq(seq), m_millis(millis), m_rev(rev) {}
+        pending_ack_t(rev_t rev, std::uint64_t millis) : m_millis(millis), m_rev(rev) {}
+        explicit operator bool() const noexcept { return (m_rev != 0); }
 
-        std::uint64_t seq() const { return m_seq; }
         std::uint64_t millis() const { return m_millis; }
         rev_t rev() const { return m_rev; }
-        explicit operator bool() const noexcept { return (m_seq != 0); }
 
       private:
-        std::uint64_t m_seq = 0;            // Message sequence number
         std::uint64_t m_millis = 0;         // Message timestamp in milliseconds
         rev_t m_rev = 0;                    // Last processed revision at send msg time
     };
@@ -65,7 +62,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     bool is_logged() const { return (!!m_user); }
     bool is_closed() const { return (m_con.is_closed()); }
     rev_t last_acked_rev() const { return m_last_acked_rev; }
-    std::uint64_t lag() const;
+    std::uint32_t lag() const;
     const char * strerror() const;
 
     // Rest of methods
@@ -86,7 +83,6 @@ class session_t : public std::enable_shared_from_this<session_t>
     connection_t m_con;                             // Connection object
     std::string m_id;                               // Session identifier (user@addr)
     session_params_t m_params;                      // Session parameters
-    std::uint64_t m_seq = 0;                        // Session message sequence number
     rev_t m_last_processed_rev = 0;                 // Highest revision processed (may be unacknowledged or skipped)
     rev_t m_last_acked_rev = 0;                     // Highest revision acknowledged by the client
     std::size_t m_updates_cid = 0;                  // Updates correlation id (0 means no updates push)
@@ -102,8 +98,8 @@ class session_t : public std::enable_shared_from_this<session_t>
     void flush_buffered_msgs();
     void set_status(status_e status);
     std::uint64_t next_seq(bool force_last = false);
-    void acknowledge_seq(std::uint64_t seq);
-    void acknowledge_rev(rev_t rev);
+    void enqueue_pending_ack();
+    void dequeue_pending_ack(rev_t urev);
     void handle_sync_loss();
 
     void process_request(const msgs::Message *msg);
@@ -112,8 +108,8 @@ class session_t : public std::enable_shared_from_this<session_t>
     void process_updates_request(const msgs::UpdatesRequest *req);
     void process_sessions_request(const msgs::SessionsRequest *req);
     void process_submit_request(const msgs::SubmitRequest *req);
-    void process_acknowledge(const msgs::Acknowledge *resp);
-    void process_ping(const msgs::Ping *req);
+    void process_updates_ack(const msgs::UpdatesAck *resp);
+    void process_ping_request(const msgs::PingRequest *req);
 
     void process_read_updates_task_result(std::size_t cid, read_updates_task_t *task);
     void process_build_snapshot_task_result(std::size_t cid, build_snapshot_task_t *task);

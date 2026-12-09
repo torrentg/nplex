@@ -396,7 +396,7 @@ std::tuple<nplex::msgs::SubmitCode, nplex::rev_t> nplex::context_t::try_commit(c
 
     auto rc = m_store.try_commit(user, msg, update);
     if (rc != msgs::SubmitCode::ACCEPTED) {
-        LOG_DEBUG("Commit rejected: user={}, crev={}, rc={}", user->name, msg->crev(), static_cast<int>(rc));
+        LOG_DEBUG("Commit rejected: user={}, urev={}, rc={}", user->name, msg->urev(), EnumNameSubmitCode(rc));
         return { rc, 0 };
     }
 
