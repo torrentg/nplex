@@ -1,5 +1,5 @@
 // ========================================================
-// Nplex flatbuffers schema - part 1: update primitives.
+// Nplex flatbuffers schema - part 1: update.
 // Used by: journal
 // @see https://github.com/google/flatbuffers
 // ========================================================
@@ -16,7 +16,7 @@ table Update
 {
     rev: uint64;                    // Commit revision
     username: string (required);    // Creator
-    timestamp: uint64;              // Timestamp
+    timestamp: uint64;              // Timestamp (UTC milliseconds from epoch)
     tx_type: uint32;                // Transaction type (user-defined value)
     upserts: [KeyValue];            // List of creates and updates
     deletes: [string];              // List of deletes

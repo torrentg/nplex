@@ -20,9 +20,13 @@ struct user_t;
 class session_t;
 class storage_t;
 struct config_t;
+class journal_updates_persister_t;
+class filesystem_snapshot_persister_t;
 using user_ptr = std::shared_ptr<user_t>;
 using storage_ptr = std::shared_ptr<storage_t>;
 using session_ptr = std::shared_ptr<session_t>;
+using journal_updates_persister_ptr = std::shared_ptr<journal_updates_persister_t>;
+using filesystem_snapshot_persister_ptr = std::shared_ptr<filesystem_snapshot_persister_t>;
 
 struct context_t : public std::enable_shared_from_this<context_t>
 {
@@ -41,6 +45,7 @@ struct context_t : public std::enable_shared_from_this<context_t>
     const context_params_t & params() const { return m_params; }
     const session_set_t & sessions() const { return m_sessions; }
     bool has_active_tasks_or_sessions() const { return (m_num_running_tasks != 0 || !m_sessions.empty()); }
+    std::span<const update_t> get_cached_updates(rev_t from_rev, std::size_t max_bytes) const;
 
     void open();
     void close();
@@ -53,17 +58,20 @@ struct context_t : public std::enable_shared_from_this<context_t>
     void on_updates_written_1(bool success, const std::span<update_t> &updates);
     void on_updates_written_2();
     std::tuple<msgs::SubmitCode, rev_t> try_commit(const msgs::SubmitRequest *msg, const user_ptr &user);
-    std::span<const update_t> get_cached_updates(rev_t from_rev, std::size_t max_bytes) const;
+    void maintenance();
 
   private: // members
 
     uv_loop_t *m_loop;                                      // Reference to the event loop
     storage_ptr m_storage;                                  // Storage functions (journal, snapshots, etc)
+    journal_updates_persister_ptr m_updates_persister;      // Persister for updates
+    filesystem_snapshot_persister_ptr m_snapshot_persister; // Persister for snapshots
     store_t m_store;                                        // Store object (the key-value map)
     std::vector<update_t> m_pending_publish;                // Updates waiting to be published
     std::mutex m_pending_publish_mutex;                     // Mutex for pending publish updates
     std::unique_ptr<uv_async_t> m_async_updates_written;    // Async handle for updates written notification
     std::unique_ptr<uv_async_t> m_async_stop_loop;          // Async handle to stop the loop
+    std::unique_ptr<uv_timer_t> m_maintenance_timer;        // Timer for maintenance tasks
     context_params_t m_params;                              // Context parameters (network + snapshot)
     session_set_t m_sessions;                               // Set of current sessions
     user_map_t m_users;                                     // Users in config file (pwd, permissions, etc)

@@ -16,10 +16,10 @@ static constexpr std::size_t DEFAULT_INPUT_MAX_BYTES = 3 * 1024;
 static constexpr std::size_t MAX_PCT_OCCUPANCY_OUTPUT_QUEUE = 50;
 // Maximum time (in millis) for an update task
 static constexpr std::uint64_t UPDATE_TASK_MAX_MILLIS = 250;
-// Special value representing an undefined lag.
+// Special value representing an undefined lag
 static constexpr std::uint32_t NAN_LAG = UINT32_MAX;
 // Maximum number of pending acknowledgements
-static constexpr std::size_t MAX_PENDING_ACKS = 1024;
+static constexpr std::size_t MAX_PENDING_ACKS = 2048;
 
 // ==========================================================
 // Internal (static) functions
@@ -95,19 +95,19 @@ nplex::session_t::session_t(const context_ptr &context, uv_stream_t *stream) : m
 
 std::uint32_t nplex::session_t::lag() const
 {
-    // Case: last persisted rev not yet sent (out-of-sync)
+    // Case: session not yet LIVE
+    if (m_status != status_e::LIVE)
+        return NAN_LAG;
+
+    // Case: out-of-sync (not enough space in the output queue)
     if (m_last_processed_rev != m_context->last_persisted_rev())
         return NAN_LAG;
 
-    // Case: no pending message acks (up-to-date)
+    // Case: no pending acks (up-to-date)
     if (m_pending_acks.empty())
         return 0;
 
-    // Case: there are some pending keepalives, but no new updates (up-to-date)
-    if (m_last_acked_rev == m_context->last_persisted_rev())
-        return 0;
-
-    // Computes lag
+    // Case: session is lagging
     return static_cast<std::uint32_t>(::millis() - m_pending_acks.front().millis());
 }
 
@@ -138,11 +138,17 @@ void nplex::session_t::shutdown(int rc)
 
 void nplex::session_t::enqueue_pending_ack()
 {
-    while (m_pending_acks.size() >= MAX_PENDING_ACKS)
-        m_pending_acks.pop();
+    // Sanity check
+    if (m_pending_acks.size() >= MAX_PENDING_ACKS)
+    {
+        LOG_WARN("Session {} is not acking", m_id);
+
+        while (m_pending_acks.size() >= MAX_PENDING_ACKS)
+            m_pending_acks.pop();
+    }
 
     auto urev = m_last_processed_rev;
-    
+
     assert(urev);
     assert(m_pending_acks.empty() || m_pending_acks.back().rev() < urev);
 
@@ -172,20 +178,20 @@ void nplex::session_t::dequeue_pending_ack(rev_t urev)
         set_status(status_e::LIVE);
 }
 
-void nplex::session_t::handle_sync_loss()
+void nplex::session_t::handle_max_lag_exceeded()
 {
     if (m_status != status_e::LIVE)
         return;
 
-    assert(m_last_processed_rev < m_context->last_persisted_rev());
-
     if (m_params.lag_policy == lag_policy_e::DISCONNECT) {
-        disconnect(ERR_SYNC_LOST);
+        disconnect(ERR_MAX_LAG_EXCEEDED);
         return;
     }
+}
 
-    // Lag may be underestimated if updates are missing from m_pending_acks.
-    m_pending_acks.clear();
+void nplex::session_t::handle_sync_loss()
+{
+    LOG_DEBUG("Session {} is out-of-sync (consider to increase the output queue size)", m_id);
 }
 
 void nplex::session_t::send(DetachedBuffer &&buf)
@@ -606,21 +612,21 @@ const char * nplex::session_t::strerror() const
 
     switch (errnum)
     {
-        case ERR_CLOSED_BY_LOCAL: return "closed by server";
-        case ERR_CLOSED_BY_PEER: return "closed by peer";
-        case ERR_LOGIN_TIMEOUT: return "login timeout";
-        case ERR_MSG_ERROR: return "invalid message";
-        case ERR_MSG_UNEXPECTED: return "unexpected message";
-        case ERR_INPUT_OVERFLOW: return "input buffer exceeded";
-        case ERR_USR_NOT_FOUND: return "user not found";
-        case ERR_USR_INVL_PWD: return "invalid password";
-        case ERR_USR_MAX_CONN: return "maximum usr connections reached";
-        case ERR_MAX_CONN: return "maximum total connections reached";
-        case ERR_UNSUPPORTED_API: return "unsupported API version";
-        case ERR_SYNC_LOST: return "sync lost";
-        case ERR_OUT_OF_SYNC: return "out of sync";
-        case ERR_DATA_RETRIEVAL: return "data retrieval error";
-        default: return "unknown error";
+        case ERR_CLOSED_BY_LOCAL:   return "closed by server";
+        case ERR_CLOSED_BY_PEER:    return "closed by peer";
+        case ERR_LOGIN_TIMEOUT:     return "login timeout";
+        case ERR_MSG_ERROR:         return "invalid message";
+        case ERR_MSG_UNEXPECTED:    return "unexpected message";
+        case ERR_INPUT_OVERFLOW:    return "input buffer exceeded";
+        case ERR_USR_NOT_FOUND:     return "user not found";
+        case ERR_USR_INVL_PWD:      return "invalid password";
+        case ERR_USR_MAX_CONN:      return "maximum usr connections reached";
+        case ERR_MAX_CONN:          return "maximum total connections reached";
+        case ERR_UNSUPPORTED_API:   return "unsupported API version";
+        case ERR_MAX_LAG_EXCEEDED:  return "max lag exceeded";
+        case ERR_OUT_OF_SYNC:       return "out of sync";
+        case ERR_DATA_RETRIEVAL:    return "data retrieval error";
+        default:                    return "unknown error";
     }
 }
 

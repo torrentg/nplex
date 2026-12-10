@@ -32,8 +32,8 @@ class filesystem_snapshot_persister_t : public snapshot_persister_t
     std::tuple<rev_t, millis_t, std::string> read_snapshot(rev_t rev) override;
     void write_snapshot(rev_t rev, millis_t timestamp, std::string_view data) override;
 
-    void maintenance();
     bool update_catalog(bool force = false);
+    void maintenance();
 
   private:
 

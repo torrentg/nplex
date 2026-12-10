@@ -28,7 +28,7 @@ struct session_params_t
     std::size_t input_queue_max_bytes = 0;          // Maximum bytes in the input queue (0 = unlimited).
     std::size_t output_queue_max_bytes = 0;         // Maximum bytes in the output queue (0 = unlimited).
     std::uint64_t max_lag_millis = 0;               // Maximum millis between last_persisted_rev and last_processed_rev (0 = unlimited).
-    lag_policy_e lag_policy = lag_policy_e::RESYNC; // Output queue policy.
+    lag_policy_e lag_policy = lag_policy_e::RESYNC; // Policy applied when a LIVE session exceeds the configured maximum lag
 };
 
 struct user_params_t

@@ -103,3 +103,21 @@ void nplex::read_updates_task_t::run()
         return true;
     });
 }
+
+// ==========================================================
+// maintenance_task_t methods
+// ==========================================================
+
+nplex::maintenance_task_t::maintenance_task_t(context_ptr context_)
+    : task_t(), context(std::move(context_))
+{
+    LOG_TRACE("Launching maintenance_task");
+}
+
+void nplex::maintenance_task_t::run()
+{
+    if (!context)
+        return;
+
+    context->maintenance();
+}

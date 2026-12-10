@@ -34,7 +34,7 @@
 #define ERR_USR_MAX_CONN        1008
 #define ERR_MAX_CONN            1009
 #define ERR_UNSUPPORTED_API     1010
-#define ERR_SYNC_LOST           1011
+#define ERR_MAX_LAG_EXCEEDED    1011
 #define ERR_OUT_OF_SYNC         1012
 #define ERR_DATA_RETRIEVAL      1013
 

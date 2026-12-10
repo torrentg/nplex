@@ -3,11 +3,9 @@
 * Add metrics (SNMP+AgentX, prometheus-cpp)
 * Add admin API (nplexadm via uv_pipe_t, stats, conf, purge, rollback, rotate)
 * Support multiple journals (rotate-journal-max-bytes, rotate-journal-max-entries, rotate-journal-daily-at, max-open-archives)
-* Create timer to check if msg delivery exceeds X millis
 * Consider to compress snapshots (see https://github.com/mateidavid/zstr)
 * Data replication (see https://github.com/eBay/NuRaft)
 * Considere to create nplex_restore (json -> binary)
-* Add authentication abuse protection: track failed login attempts per IP/user within a sliding time window (e.g. max N failures in last X seconds) and temporarily block or slow down further attempts (exponential back-off or fixed cooldown)
 * Create architecture.md
   - Main requirements (ex: performance, no-boost, etc)
   - libuv
@@ -16,6 +14,15 @@
   - cstring
   - config ini
   - etc
+* Create details.md
+  - Keepalive
+  - Lag detection
+  - Output queue max bytes
+  - Buffered message flushing
+  - Hash chain (configurable)
+  - Hash in journal files (crc32)
+  - Hash in snapshot files (crc32)
+  - Hash in network messages (crc32)
 * Modify user
   - Add is_admin attribute
 * Add Unix Domain Sockets (AF_UNIX) connection
@@ -33,7 +40,7 @@
   - Allow multiple algos (e.g., NONE, SHA-256, SHA-512, BLAKE3, etc)
   - Configurable in ini file
   - Hashed info
-    * [prev_hash | rev | user | timestamp | type | 'U' | key1 | val1 | 'key2 | ... | 'D' | keyN | ... | valN]
+    * [prev_hash | rev | user | timestamp | type | 'U' | key1 | val1 | key2 | ... | 'D' | keyN | ... | valN]
     * Keys sorted by lexicographical order
     * Keys and values includes ending '\0'
   - Hash computed for every update entry
@@ -42,17 +49,7 @@
     * At main store load and update (no filtered stores)
     * At journal catalog creation
     * At snapshot catalog creation
-* Document features and details
-  - Keepalive
-  - Lag detection
-  - Output queue max bytes
-  - Buffered message flushing
-  - Hash chain (configurable)
-  - Hash in journal files (crc32)
-  - Hash in snapshot files (crc32)
-  - Hash in network messages (crc32)
 * create connection_test
-* Update catalogs every X seconds (configurable)
 * Add all configurable parameters as 'hidden' parameters
   - Similar to input-queue-max-bytes
   - See static constexpr definitions in session.cpp

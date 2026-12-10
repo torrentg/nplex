@@ -138,3 +138,9 @@ bool nplex::filesystem_snapshot_persister_t::update_catalog(bool force)
 
     return true;
 }
+
+void nplex::filesystem_snapshot_persister_t::maintenance()
+{
+    LOG_TRACE("Performing snapshots maintenance");
+    update_catalog();
+}

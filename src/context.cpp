@@ -17,6 +17,9 @@
 // Internal (static) functions
 // ==========================================================
 
+// Maintenance timeout (in millis) for periodic tasks (1 minute)
+static constexpr std::uint64_t MAINTENANCE_TIMEOUT_MS = 1 * 60 * 1000;
+
 static bool is_valid_user(const nplex::user_t &user)
 {
     if (!user.params.active)
@@ -137,6 +140,19 @@ static void cb_async_updates_result(uv_async_t *handle)
     context->on_updates_written_2();
 }
 
+static void cb_maintenance_timeout(uv_timer_t *handle)
+{
+    assert(handle->data);
+    auto context = static_cast<nplex::context_t *>(handle->data);
+
+    context->submit_task(
+        new nplex::maintenance_task_t(
+            context->shared_from_this()
+        ),
+        {}
+    );
+}
+
 // ==========================================================
 // context_t methods
 // ==========================================================
@@ -153,12 +169,13 @@ nplex::context_t::context_t(uv_loop_t *loop, const config_t &config) : m_loop(lo
     assert(m_params.cache_max_bytes);
 
     auto path = std::filesystem::current_path();
-    auto updates_persister = std::make_shared<journal_updates_persister_t>(path, config.storage);
-    auto snapshot_persister = std::make_shared<filesystem_snapshot_persister_t>(path);
+
+    m_updates_persister = std::make_shared<journal_updates_persister_t>(path, config.storage);
+    m_snapshot_persister = std::make_shared<filesystem_snapshot_persister_t>(path);
 
     m_storage = std::make_shared<storage_t>(config.storage);
-    m_storage->set_updates_persister(updates_persister);
-    m_storage->set_snapshot_persister(snapshot_persister);
+    m_storage->set_updates_persister(m_updates_persister);
+    m_storage->set_snapshot_persister(m_snapshot_persister);
 
     m_minimum_rev = m_storage->min_rev();
     m_last_persisted_rev = m_storage->max_rev();
@@ -177,6 +194,12 @@ nplex::context_t::context_t(uv_loop_t *loop, const config_t &config) : m_loop(lo
     m_async_updates_written = std::make_unique<uv_async_t>();
     m_async_updates_written->data = this;
     uv_async_init(m_loop, m_async_updates_written.get(), cb_async_updates_result);
+
+    // Maintenance timer for periodic tasks
+    m_maintenance_timer = std::make_unique<uv_timer_t>();
+    m_maintenance_timer->data = this;
+    uv_timer_init(m_loop, m_maintenance_timer.get());
+    uv_timer_start(m_maintenance_timer.get(), cb_maintenance_timeout, MAINTENANCE_TIMEOUT_MS, MAINTENANCE_TIMEOUT_MS);
 
     // Start the writer thread
     m_storage->start(
@@ -224,6 +247,9 @@ void nplex::context_t::close()
 
     if (m_async_stop_loop)
         uv_close(reinterpret_cast<uv_handle_t *>(m_async_stop_loop.get()), nullptr);
+
+    if (m_maintenance_timer)
+        uv_close(reinterpret_cast<uv_handle_t *>(m_maintenance_timer.get()), nullptr);
 }
 
 void nplex::context_t::stop()
@@ -481,4 +507,10 @@ std::span<const nplex::update_t> nplex::context_t::get_cached_updates(rev_t from
     }
 
     return std::span<const update_t>{ptr0, m_cache.size() - pos};
+}
+
+void nplex::context_t::maintenance()
+{
+    m_updates_persister->maintenance();
+    m_snapshot_persister->maintenance();
 }

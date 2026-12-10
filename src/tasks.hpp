@@ -12,7 +12,9 @@ namespace nplex {
 
 // Forward declarations
 class session_t;
+struct context_t;
 using session_ptr = std::shared_ptr<session_t>;
+using context_ptr = std::shared_ptr<context_t>;
 
 /**
  * Wrapper for a uv_work_t to be executed in the event loop.
@@ -99,6 +101,19 @@ struct save_snapshot_task_t : public task_t
     save_snapshot_task_t(snapshot_t &&snapshot_, storage_ptr storage_);
 
     const char * name() const override { return "save_snapshot_task"; }
+    void run() override;
+};
+
+/**
+ * Maintenance task
+ */
+struct maintenance_task_t : public task_t
+{
+    context_ptr context;                        // Context object
+
+    maintenance_task_t(context_ptr context_);
+
+    const char * name() const override { return "maintenance_task"; }
     void run() override;
 };
 

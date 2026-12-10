@@ -238,6 +238,10 @@ void nplex::journal_updates_persister_t::write_updates(const std::span<update_en
 
 void nplex::journal_updates_persister_t::maintenance()
 {
+    LOG_TRACE("Performing journals maintenance");
+
+    update_catalog();
+
     std::lock_guard lock(m_catalog_mutex);
     auto now = nplex::now();
 

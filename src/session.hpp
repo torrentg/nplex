@@ -68,7 +68,7 @@ class session_t : public std::enable_shared_from_this<session_t>
     // Rest of methods
     void shutdown(int rc);
     void disconnect(int rc);
-    void process_delivery_lag() { handle_sync_loss(); };
+    void process_delivery_lag() { handle_max_lag_exceeded(); };
     void process_delivered_msg(const msgs::Message *msg, std::uint64_t millis);
     void process_requests(std::span<const msgs::Message *> msgs);
     void push_updates(std::span<const update_t> updates);
@@ -97,9 +97,9 @@ class session_t : public std::enable_shared_from_this<session_t>
     void send_buffered_msg(DetachedBuffer &&buf);
     void flush_buffered_msgs();
     void set_status(status_e status);
-    std::uint64_t next_seq(bool force_last = false);
     void enqueue_pending_ack();
     void dequeue_pending_ack(rev_t urev);
+    void handle_max_lag_exceeded();
     void handle_sync_loss();
 
     void process_request(const msgs::Message *msg);

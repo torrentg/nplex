@@ -104,10 +104,6 @@ static void cb_close_handle(uv_handle_t *handle, void *arg)
             LOG_TRACE("Closing UV_TCP");
             uv_close(handle, nullptr);
             break;
-        case UV_ASYNC:
-            LOG_TRACE("Closing UV_ASYNC");
-            uv_close(handle, nullptr);
-            break;
         default:
             LOG_TRACE("Closing UV_{}", uv_handle_type_name(handle->type));
             uv_close(handle, (uv_close_cb) free);
