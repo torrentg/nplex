@@ -1,6 +1,7 @@
 #pragma once
 
 #include "persister.hpp"
+#include "params.hpp"
 #include <filesystem>
 #include <mutex>
 #include <map>
@@ -20,7 +21,7 @@ class filesystem_snapshot_persister_t : public snapshot_persister_t
 {
   public:
 
-    filesystem_snapshot_persister_t(const std::filesystem::path &path);
+    filesystem_snapshot_persister_t(const std::filesystem::path &path, const storage_params_t &params);
     ~filesystem_snapshot_persister_t() override;
 
     filesystem_snapshot_persister_t(const filesystem_snapshot_persister_t &) = delete;
@@ -39,6 +40,7 @@ class filesystem_snapshot_persister_t : public snapshot_persister_t
 
     std::filesystem::path m_path;
     snapshot_catalog_t m_catalog;
+    std::string m_pattern = "%Q";
     mutable std::mutex m_catalog_mutex;
     millis_t m_last_catalog_update = millis_t::zero();
 

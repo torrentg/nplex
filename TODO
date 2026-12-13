@@ -2,7 +2,6 @@
 
 * Add metrics (SNMP+AgentX, prometheus-cpp)
 * Add admin API (nplexadm via uv_pipe_t, stats, conf, purge, rollback, rotate)
-* Support multiple journals (rotate-journal-max-bytes, rotate-journal-max-entries, rotate-journal-daily-at, max-open-archives)
 * Consider to compress snapshots (see https://github.com/mateidavid/zstr)
 * Data replication (see https://github.com/eBay/NuRaft)
 * Considere to create nplex_restore (json -> binary)
@@ -53,3 +52,9 @@
 * Add all configurable parameters as 'hidden' parameters
   - Similar to input-queue-max-bytes
   - See static constexpr definitions in session.cpp
+* Add cron support for journal and snapshot files
+  - journal-cron = "0 0 * * *
+  - snapshot-cron = "0 0 * * *"
+  - use lib croncpp
+  - Timezone? timezone = local or CRON_TZ=Europe/Madrid
+  

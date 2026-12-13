@@ -171,7 +171,7 @@ nplex::context_t::context_t(uv_loop_t *loop, const config_t &config) : m_loop(lo
     auto path = std::filesystem::current_path();
 
     m_updates_persister = std::make_shared<journal_updates_persister_t>(path, config.storage);
-    m_snapshot_persister = std::make_shared<filesystem_snapshot_persister_t>(path);
+    m_snapshot_persister = std::make_shared<filesystem_snapshot_persister_t>(path, config.storage);
 
     m_storage = std::make_shared<storage_t>(config.storage);
     m_storage->set_updates_persister(m_updates_persister);

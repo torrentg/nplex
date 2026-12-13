@@ -1,4 +1,5 @@
 #include "utils.hpp"
+#include "exception.hpp"
 #include "utf8.h"
 #include <fmt/core.h>
 #include <ctime>
@@ -212,4 +213,39 @@ std::size_t nplex::estimate_bytes(const update_t &update)
     }
 
     return bytes;
+}
+
+static void replace_all(std::string &str, std::string_view from, std::string_view to)
+{
+    std::size_t pos = 0;
+
+    while ((pos = str.find(from, pos)) != std::string::npos)
+    {
+        str.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+}
+
+std::string nplex::resolve_pattern(const std::string &pattern, std::pair<rev_t, rev_t> rev_range)
+{
+    char buf[64] = {0};
+    std::string str = pattern;
+    std::time_t t = std::time(nullptr);
+    std::tm *tmp = std::localtime(&t);
+
+    replace_all(str, "%q", std::to_string(rev_range.first));
+    replace_all(str, "%Q", std::to_string(rev_range.second));
+
+    if (tmp == nullptr)
+        throw nplex::nplex_exception("localtime failed: {}", std::strerror(errno));
+
+    if (std::strftime(buf, sizeof(buf), str.c_str(), tmp) == 0)
+        throw nplex::nplex_exception("strftime failed");
+
+    return std::string(buf);
+}
+
+std::string nplex::resolve_pattern(const std::string &pattern, rev_t rev)
+{
+    return resolve_pattern(pattern, std::make_pair(rev, rev));
 }

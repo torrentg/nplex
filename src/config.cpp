@@ -30,8 +30,10 @@ static constexpr const char *CACHE_MAX_ENTRIES                          = "cache
 static constexpr const char *CACHE_MAX_BYTES                            = "cache-max-bytes";
 static constexpr const char *JOURNAL_MAX_ENTRIES                        = "journal-max-entries";
 static constexpr const char *JOURNAL_MAX_BYTES                          = "journal-max-bytes";
+static constexpr const char *JOURNAL_PATTERN                            = "journal-pattern";
 static constexpr const char *SNAPSHOT_MAX_ENTRIES                       = "snapshot-max-entries";
 static constexpr const char *SNAPSHOT_MAX_BYTES                         = "snapshot-max-bytes";
+static constexpr const char *SNAPSHOT_PATTERN                           = "snapshot-pattern";
 static constexpr const char *USER_PASSWORD                              = "password";
 static constexpr const char *USER_ACTIVE                                = "active";
 static constexpr const char *USER_CAN_FORCE                             = "can-force";
@@ -61,8 +63,10 @@ static constexpr std::size_t DEFAULT_CACHE_MAX_ENTRIES                  = 50000;
 static constexpr std::size_t DEFAULT_CACHE_MAX_BYTES                    = 500 * 1024 * 1024;
 static constexpr std::size_t DEFAULT_JOURNAL_MAX_ENTRIES                = 100000;
 static constexpr std::size_t DEFAULT_JOURNAL_MAX_BYTES                  = 100 * 1024 * 1024;
+static constexpr const char *DEFAULT_JOURNAL_PATTERN                    = "%Y%m%d-%q-%Q";
 static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_ENTRIES               = 50000;
 static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_BYTES                 = 50 * 1024 * 1024;
+static constexpr const char *DEFAULT_SNAPSHOT_PATTERN                  = "%Q";
 static constexpr bool        DEFAULT_USER_ACTIVE                        = true;
 static constexpr bool        DEFAULT_USER_CAN_FORCE                     = false;
 static constexpr bool        DEFAULT_USER_CAN_MONITOR                   = false;
@@ -94,7 +98,7 @@ static std::string to_str(nplex::lag_policy_e policy)
     }
 }
 
-static bool parse_bool(const std::string_view &str)
+static bool parse_bool(std::string_view str)
 {
     if (str == "true")
         return true;
@@ -105,8 +109,51 @@ static bool parse_bool(const std::string_view &str)
     throw nplex::nplex_exception("invalid bool value ({})", str);
 }
 
+static std::string parse_string(std::string_view str)
+{
+    // Remove matching quotes.
+    if (str.size() >= 2 && str.front() == '"' && str.back() == '"')
+        str = str.substr(1, str.size() - 2);
+
+    std::string out;
+    out.reserve(str.size());
+
+    for (std::size_t i = 0; i < str.size(); ++i)
+    {
+        if (str[i] != '\\')
+        {
+            out += str[i];
+            continue;
+        }
+
+        // Trailing backslash.
+        if (++i >= str.size())
+        {
+            out += '\\';
+            break;
+        }
+
+        switch (str[i])
+        {
+        case 'n':  out += '\n'; break;
+        case 'r':  out += '\r'; break;
+        case 't':  out += '\t'; break;
+        case '\\': out += '\\'; break;
+        case '"':  out += '"';  break;
+        case '\'': out += '\''; break;
+
+        // Unknown escape: preserve char, remove '\'.
+        default:
+            out += str[i];
+            break;
+        }
+    }
+
+    return out;
+}
+
 template<typename T = float>
-static T parse_float(const std::string_view &str)
+static T parse_float(std::string_view str)
 {
     static_assert(std::is_floating_point_v<T>);
 
@@ -129,7 +176,7 @@ static T parse_float(const std::string_view &str)
 }
 
 template<typename T = std::uint64_t>
-static T parse_uint(const std::string_view &str)
+static T parse_uint(std::string_view str)
 {
     static_assert(std::is_unsigned_v<T>);
 
@@ -152,7 +199,7 @@ static T parse_uint(const std::string_view &str)
 }
 
 template<typename T = std::uint64_t>
-static T parse_bytes(const std::string_view &str)
+static T parse_bytes(std::string_view str)
 {
     static_assert(std::is_integral_v<T>);
 
@@ -185,7 +232,7 @@ static T parse_bytes(const std::string_view &str)
     return static_cast<T>(num);
 }
 
-static nplex::lag_policy_e parse_lag_policy(const std::string_view &str)
+static nplex::lag_policy_e parse_lag_policy(std::string_view str)
 {
     if (str == LAG_POLICY_RESYNC)
         return nplex::lag_policy_e::RESYNC;
@@ -194,7 +241,7 @@ static nplex::lag_policy_e parse_lag_policy(const std::string_view &str)
     throw nplex::nplex_exception("invalid lag policy ({})", str);
 }
 
-static nplex::acl_t parse_acl(const std::string_view &str)
+static nplex::acl_t parse_acl(std::string_view str)
 {
     if (str.size() < 6 || str[4] != ':')
         throw nplex::nplex_exception("invalid acl ({})", str);
@@ -229,10 +276,14 @@ static void parse_section_main(nplex::config_t *cfg, const char *name, const cha
         cfg->storage.journal_max_entries = parse_uint(value);
     } else if (strcmp(name, JOURNAL_MAX_BYTES) == 0) {
         cfg->storage.journal_max_bytes = parse_bytes(value);
+    } else if (strcmp(name, JOURNAL_PATTERN) == 0) {
+        cfg->storage.journal_pattern = parse_string(value);
     } else if (strcmp(name, SNAPSHOT_MAX_ENTRIES) == 0) {
         cfg->context.snapshot_max_entries = parse_uint(value);
     } else if (strcmp(name, SNAPSHOT_MAX_BYTES) == 0) {
         cfg->context.snapshot_max_bytes = parse_bytes(value);
+    } else if (strcmp(name, SNAPSHOT_PATTERN) == 0) {
+        cfg->storage.snapshot_pattern = parse_string(value);
     } else if (strcmp(name, TOMBSTONE_MAX_ENTRIES) == 0) {
         cfg->store.tombstone_max_entries = parse_uint(value);
     } else if (strcmp(name, TOMBSTONE_MAX_AGE) == 0) {
@@ -342,10 +393,12 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.storage.flush_max_bytes = DEFAULT_WRITE_FLUSH_MAX_BYTES;
     cfg.storage.journal_max_entries = DEFAULT_JOURNAL_MAX_ENTRIES;
     cfg.storage.journal_max_bytes = DEFAULT_JOURNAL_MAX_BYTES;
+    cfg.storage.journal_pattern = DEFAULT_JOURNAL_PATTERN;
 
     // Snapshot defaults
     cfg.context.snapshot_max_entries = DEFAULT_SNAPSHOT_MAX_ENTRIES;
     cfg.context.snapshot_max_bytes = DEFAULT_SNAPSHOT_MAX_BYTES;
+    cfg.storage.snapshot_pattern = DEFAULT_SNAPSHOT_PATTERN;
 
     // Tombstone defaults
     cfg.store.tombstone_max_entries = DEFAULT_TOMBSTONE_MAX_ENTRIES;
@@ -455,8 +508,10 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << CACHE_MAX_ENTRIES << " = " << context.cache_max_entries << std::endl;
     ofs << JOURNAL_MAX_ENTRIES << " = " << storage.journal_max_entries << std::endl;
     ofs << JOURNAL_MAX_BYTES << " = " << bytes_to_string(storage.journal_max_bytes) << std::endl;
+    ofs << JOURNAL_PATTERN << " = " << storage.journal_pattern << std::endl;
     ofs << SNAPSHOT_MAX_ENTRIES << " = " << context.snapshot_max_entries << std::endl;
     ofs << SNAPSHOT_MAX_BYTES << " = " << bytes_to_string(context.snapshot_max_bytes) << std::endl;
+    ofs << SNAPSHOT_PATTERN << " = " << storage.snapshot_pattern << std::endl;
     ofs << std::endl;
 
     ofs << "[" << SECTION_USER_DEFAULTS << "]" << std::endl;

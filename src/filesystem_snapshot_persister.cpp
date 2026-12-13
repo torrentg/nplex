@@ -27,7 +27,7 @@ nplex::filesystem_snapshot_persister_t::~filesystem_snapshot_persister_t() {
     // in the header and must be a complete type at the destructor definition.
 }
 
-nplex::filesystem_snapshot_persister_t::filesystem_snapshot_persister_t(const fs::path &path) : m_path(path)
+nplex::filesystem_snapshot_persister_t::filesystem_snapshot_persister_t(const fs::path &path, const storage_params_t &params) : m_path(path)
 {
     std::error_code ec;
 
@@ -47,6 +47,8 @@ nplex::filesystem_snapshot_persister_t::filesystem_snapshot_persister_t(const fs
     {
         throw nplex_exception("snapshots directory is not readable: {}", m_path.string());
     }
+
+    m_pattern = params.snapshot_pattern;
 
     update_catalog();
 }
@@ -102,7 +104,8 @@ void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t 
     if (rev == 0 || data.empty())
         throw nplex_exception("snapshot payload is empty");
 
-    auto filename = FILENAME_PREFIX + std::to_string(rev) + FILENAME_EXTENSION;
+    std::string resolved_pattern = resolve_pattern(m_pattern, rev);
+    std::string filename = FILENAME_PREFIX + resolved_pattern + FILENAME_EXTENSION;
 
     try {
         write_snapshot_file(rev, timestamp, m_path / filename, data);

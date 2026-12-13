@@ -157,20 +157,17 @@ void nplex::session_t::enqueue_pending_ack()
 
 void nplex::session_t::dequeue_pending_ack(rev_t urev)
 {
-    if (m_context->last_persisted_rev() < urev) {
+    auto crev = m_context->last_persisted_rev();
+
+    if (crev < urev) {
         disconnect(ERR_OUT_OF_SYNC);
         return;
     }
 
-    pending_ack_t last_ack{};
-
     while (!m_pending_acks.empty() && m_pending_acks.front().rev() <= urev)
-        last_ack = m_pending_acks.pop();
+        m_pending_acks.pop();
 
-    if (!last_ack)
-        return;
-
-    m_last_acked_rev = last_ack.rev();
+    m_last_acked_rev = urev;
 
     // Session becomes LIVE once the update representing the last_persisted_rev at send
     // time is acknowledged. Client side uses the same criterion (crev == urev).

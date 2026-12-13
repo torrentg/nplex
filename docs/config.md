@@ -24,8 +24,10 @@ Below is a complete reference of all parameters.
 | `cache-max-bytes` | `500MB` | Maximum number of bytes in the in-memory cache.<br/>`0` for unlimited. |
 | `journal-max-entries` | `100000` | Recommended maximum number of journal entries.<br/>`0` for unlimited. |
 | `journal-max-bytes` | `100MB` | Recommended maximum journal size in bytes.<br/>`0` for unlimited. |
+| `journal-pattern` | `%Y%m%d-%q-%Q` | Pattern for journal file names.<br/>Supports strftime placeholders, `%q` and `%Q` for min and max revisions. |
 | `snapshot-max-entries` | `50000` | Recommended maximum cumulated update entries.<br/>`0` for unlimited. |
 | `snapshot-max-bytes` | `50MB` | Recommended maximum snapshot size in bytes.<br/>`0` for unlimited. |
+| `snapshot-pattern` | `%Q` | Pattern for snapshot file names.<br/>Supports strftime placeholders and `%Q` for snapshot revision. |
 
 When a key is deleted, a tombstone entry is retained to prevent resurrection during concurrent
 operations.

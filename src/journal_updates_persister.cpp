@@ -5,6 +5,7 @@
 #include "logger.hpp"
 #include "utils.hpp"
 #include "journal.h"
+#include <unistd.h>
 #include <algorithm>
 #include <vector>
 #include <set>
@@ -45,6 +46,22 @@ bool remove_file_if_exists(const fs::path &file_path)
     return true;
 }
 
+std::string get_alternative_segment_name(const std::string &path, const std::string &segment_name, const std::string &extension)
+{
+    std::string filename = path + "/" + segment_name + "_XXXXXX" + extension;
+
+    int fd = ::mkstemps(filename.data(), extension.size());
+
+    if (fd == -1)
+        throw nplex::nplex_exception("Failed to create alternative file name for {}: {}", 
+            segment_name + extension, std::strerror(errno));
+
+    ::close(fd);
+    ::unlink(filename.c_str());
+
+    return std::filesystem::path(filename).stem().string();
+}
+
 } // unnamed namespace
 
 // ==========================================================
@@ -83,6 +100,7 @@ nplex::journal_updates_persister_t::journal_updates_persister_t(const fs::path &
     m_fsync = params.fsync;
     m_rotate_max_bytes = params.journal_max_bytes;
     m_rotate_max_entries = params.journal_max_entries;
+    m_pattern = params.journal_pattern;
 
     m_journal = open_journal_file(m_path, JOURNAL_CURRENT_NAME, LDB_CREATE | LDB_RECOVER | LDB_CHECK | (m_fsync ? LDB_FSYNC : 0));
 
@@ -140,27 +158,14 @@ void nplex::journal_updates_persister_t::read_updates(rev_t from_rev, const read
     }
 }
 
-bool nplex::journal_updates_persister_t::rotate_at(rev_t rev)
-{
-    auto journal_range = get_journal_range();
-
-    if (rev < journal_range.second)
-        return false;
-
-    m_rotate_rev = rev;
-
-    return true;
-}
-
 std::pair<std::span<nplex::updates_persister_t::update_entry_t>, bool> nplex::journal_updates_persister_t::select_write_batch(std::span<update_entry_t> entries)
 {
-    if (m_rotate_rev == 0 && m_rotate_max_bytes == 0 && m_rotate_max_entries == 0)
+    if (m_rotate_max_bytes == 0 && m_rotate_max_entries == 0)
         return {entries, false};
 
     if (entries.empty())
         return {entries, false};
 
-    std::size_t rotate_rev = m_rotate_rev;
     std::pair<rev_t, rev_t> journal_range = {0, 0};
     std::size_t journal_bytes = 0;
 
@@ -175,11 +180,6 @@ std::pair<std::span<nplex::updates_persister_t::update_entry_t>, bool> nplex::jo
 
     for (std::size_t i = 0; i < entries.size(); ++i)
     {
-        if (rotate_rev != 0 && entries[i].seqnum >= rotate_rev) {
-            m_rotate_rev = 0;
-            return {entries.subspan(0, i + 1), true};
-        }
-
         journal_entries++;
 
         if (m_rotate_max_entries != 0 && journal_entries >= m_rotate_max_entries)
@@ -359,22 +359,27 @@ std::pair<nplex::rev_t, nplex::rev_t> nplex::journal_updates_persister_t::get_jo
     return m_journal->range();
 }
 
-bool nplex::journal_updates_persister_t::rotate(const std::string &name)
+bool nplex::journal_updates_persister_t::rotate()
 {
     std::lock_guard lock2(m_catalog_mutex);
     std::lock_guard lock1(m_journal_mutex);
+
     std::pair<rev_t, rev_t> journal_range = m_journal->range();
-    std::string segment_name = std::string{JOURNAL_SEGMENT_PREFIX} + name;
 
-    if (is_empty(journal_range))
+    if (is_empty(journal_range)) {
+        LOG_INFO("Journal is empty, skipping rotation");
         return false;
-
-    if (name.empty()) {
-        rev_t rev = m_journal->range().second;
-        segment_name += std::to_string(rev);
     }
 
+    std::string resolved_pattern = resolve_pattern(m_pattern, journal_range);
+    std::string segment_name = std::string{JOURNAL_SEGMENT_PREFIX} + resolved_pattern;
     auto segment_path_dat = m_path / (segment_name + std::string{LDB_EXT_DAT});
+
+    if (fs::exists(segment_path_dat)) {
+        segment_name = get_alternative_segment_name(m_path.string(), segment_name, std::string{LDB_EXT_DAT});
+        segment_path_dat = m_path / (segment_name + std::string{LDB_EXT_DAT});
+    }
+
     auto segment_path_idx = m_path / (segment_name + std::string{LDB_EXT_IDX});
 
     // Grants that destination journal files does not exist

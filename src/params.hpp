@@ -49,6 +49,8 @@ struct storage_params_t
     std::size_t flush_max_bytes = 0;                // Maximum bytes per batch write (0 = unlimited).
     std::size_t journal_max_entries = 0;            // Maximum entries in a journal before rotating (0 = unlimited).
     std::size_t journal_max_bytes = 0;              // Maximum bytes in a journal before rotating (0 = unlimited).
+    std::string journal_pattern = "%Y%m%d-%q-%Q";   // Pattern for journal file names.
+    std::string snapshot_pattern = "%Q";            // Pattern for snapshot file names.
 };
 
 struct store_params_t

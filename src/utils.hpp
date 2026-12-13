@@ -179,4 +179,20 @@ log_level_e parse_log_level(const std::string_view &str);
  */
 std::string to_string(log_level_e level);
 
+/**
+ * Resolve a pattern string by replacing placeholders.
+ * Supported placeholders:
+ * - All strftime() format specifiers are supported.
+ * - %q: Start revision number.
+ * - %Q: End revision number.
+ * 
+ * @param[in] pattern Pattern string containing placeholders.
+ * @param[in] rev_range Revision range to use for replacement.
+ * 
+ * @return Resolved string.
+ * @exception nplex_exception If the pattern cannot be resolved correctly.
+ */
+std::string resolve_pattern(const std::string &pattern, std::pair<rev_t, rev_t> rev_range);
+std::string resolve_pattern(const std::string &pattern, rev_t rev);
+
 } // namespace nplex

@@ -3,7 +3,6 @@
 #include "persister.hpp"
 #include "params.hpp"
 #include <filesystem>
-#include <atomic>
 #include <mutex>
 #include <map>
 
@@ -66,7 +65,6 @@ class journal_updates_persister_t : public updates_persister_t
     void write_updates(const std::span<update_entry_t> &entries, std::size_t &num_writes) override;
 
     void maintenance();
-    bool rotate_at(rev_t rev);
     bool update_catalog(bool force = false);
 
   private:
@@ -79,7 +77,7 @@ class journal_updates_persister_t : public updates_persister_t
     mutable std::mutex m_journal_mutex;
     std::size_t m_rotate_max_entries = 0;
     std::size_t m_rotate_max_bytes = 0;
-    std::atomic<rev_t> m_rotate_rev = 0;
+    std::string m_pattern = "%Y%m%d-%q-%Q";
     bool m_fsync = false;
 
     journal_ptr get_journal_from_catalog(rev_t rev);
@@ -88,7 +86,7 @@ class journal_updates_persister_t : public updates_persister_t
     std::pair<rev_t, rev_t> get_journal_range() const;
     std::pair<std::span<update_entry_t>, bool> select_write_batch(std::span<update_entry_t> entries);
     std::size_t write_batch(std::span<update_entry_t> entries, std::size_t &num_writes);
-    bool rotate(const std::string &name = {});
+    bool rotate();
 };
 
 } // namespace nplex
