@@ -149,8 +149,10 @@ void nplex::session_t::enqueue_pending_ack()
 
     auto urev = m_last_processed_rev;
 
-    assert(urev);
     assert(m_pending_acks.empty() || m_pending_acks.back().rev() < urev);
+
+    if (urev == 0)
+        return;
 
     m_pending_acks.push({urev, ::millis()});
 }

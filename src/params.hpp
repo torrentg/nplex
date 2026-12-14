@@ -20,6 +20,8 @@ struct context_params_t
     std::size_t cache_max_bytes = 0;                // Maximum bytes in the cache (0 = unlimited).
     std::size_t snapshot_max_entries = 0;           // Maximum number of updates between two snapshots (0 = unlimited).
     std::size_t snapshot_max_bytes = 0;             // Maximum bytes between two snapshots (0 = unlimited).
+    std::string journal_cron = "";                  // Cron expression for journal rotation (empty = disabled).
+    std::string snapshot_cron = "";                 // Cron expression for snapshot creation (empty = disabled).
 };
 
 struct session_params_t

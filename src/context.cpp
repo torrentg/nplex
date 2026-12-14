@@ -8,10 +8,14 @@
 #include "user.hpp"
 #include "journal_updates_persister.hpp"
 #include "filesystem_snapshot_persister.hpp"
+#include "croncpp.h"
 #include <fmt/core.h>
 #include <fmt/ranges.h>
 #include <filesystem>
 #include <cassert>
+
+#define SNAPSHOT_CRON_TASK (1 << 0)
+#define JOURNAL_CRON_TASK  (1 << 1)
 
 // ==========================================================
 // Internal (static) functions
@@ -153,6 +157,13 @@ static void cb_maintenance_timeout(uv_timer_t *handle)
     );
 }
 
+static void cb_cron_timeout(uv_timer_t *handle)
+{
+    assert(handle->data);
+    auto context = static_cast<nplex::context_t *>(handle->data);
+    context->do_cron_tasks();
+}
+
 // ==========================================================
 // context_t methods
 // ==========================================================
@@ -200,6 +211,12 @@ nplex::context_t::context_t(uv_loop_t *loop, const config_t &config) : m_loop(lo
     m_maintenance_timer->data = this;
     uv_timer_init(m_loop, m_maintenance_timer.get());
     uv_timer_start(m_maintenance_timer.get(), cb_maintenance_timeout, MAINTENANCE_TIMEOUT_MS, MAINTENANCE_TIMEOUT_MS);
+
+    // Cron timer for periodic tasks
+    m_cron_timer = std::make_unique<uv_timer_t>();
+    m_cron_timer->data = this;
+    uv_timer_init(m_loop, m_cron_timer.get());
+    schedule_next_cron();
 
     // Start the writer thread
     m_storage->start(
@@ -250,6 +267,9 @@ void nplex::context_t::close()
 
     if (m_maintenance_timer)
         uv_close(reinterpret_cast<uv_handle_t *>(m_maintenance_timer.get()), nullptr);
+    
+    if (m_cron_timer)
+        uv_close(reinterpret_cast<uv_handle_t *>(m_cron_timer.get()), nullptr);
 }
 
 void nplex::context_t::stop()
@@ -444,6 +464,14 @@ void nplex::context_t::check_for_snapshot()
     if (stats.count < m_params.snapshot_max_entries && stats.bytes < m_params.snapshot_max_bytes)
         return;
 
+    do_snapshot();
+}
+
+void nplex::context_t::do_snapshot()
+{
+    if (m_store.rev() == 0)
+        return;
+
     LOG_INFO("Creating snapshot at r{}", m_store.rev());
 
     auto snapshot = m_store.snapshot();
@@ -513,4 +541,50 @@ void nplex::context_t::maintenance()
 {
     m_updates_persister->maintenance();
     m_snapshot_persister->maintenance();
+}
+
+void nplex::context_t::schedule_next_cron()
+{
+    std::time_t now = std::time(0);
+    std::uint64_t next_snapshot_ms = 0;
+    std::uint64_t next_journal_ms = 0;
+    std::uint64_t next_cron_ms = 0;
+
+    if (!m_params.snapshot_cron.empty()) {
+        auto snapshot_cron = cron::make_cron(m_params.snapshot_cron);
+        auto snapshot_next = cron::cron_next(snapshot_cron, now);
+        next_snapshot_ms = static_cast<std::uint64_t>(std::difftime(snapshot_next, now) * 1000.0);
+    }
+
+    if (!m_params.journal_cron.empty()) {
+        auto journal_cron = cron::make_cron(m_params.journal_cron);
+        auto journal_next = cron::cron_next(journal_cron, now);
+        next_journal_ms = static_cast<std::uint64_t>(std::difftime(journal_next, now) * 1000.0);
+    }
+
+    m_scheduled_tasks = 0;
+
+    if (next_snapshot_ms && next_snapshot_ms <= next_journal_ms) {
+        next_cron_ms = next_snapshot_ms;
+        m_scheduled_tasks |= SNAPSHOT_CRON_TASK;
+    }
+
+    if (next_journal_ms && next_journal_ms <= next_snapshot_ms) {
+        next_cron_ms = next_journal_ms;
+        m_scheduled_tasks |= JOURNAL_CRON_TASK;
+    }
+
+    if (next_cron_ms)
+        uv_timer_start(m_cron_timer.get(), cb_cron_timeout, next_cron_ms, 0);
+}
+
+void nplex::context_t::do_cron_tasks()
+{
+    if (m_scheduled_tasks & SNAPSHOT_CRON_TASK)
+        do_snapshot();
+
+    if (m_scheduled_tasks & JOURNAL_CRON_TASK)
+        m_updates_persister->rotate();
+    
+    schedule_next_cron();
 }

@@ -101,8 +101,10 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapsho
 
 void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t timestamp, std::string_view data)
 {
-    if (rev == 0 || data.empty())
-        throw nplex_exception("snapshot payload is empty");
+    if (rev == 0 || data.empty()) {
+        LOG_DEBUG("Skipping snapshot: database is empty (rev=0)");
+        return;
+    }
 
     std::string resolved_pattern = resolve_pattern(m_pattern, rev);
     std::string filename = FILENAME_PREFIX + resolved_pattern + FILENAME_EXTENSION;

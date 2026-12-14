@@ -18,6 +18,7 @@ https://github.com/benhoyt/inih
 #include <stdio.h>
 #include <ctype.h>
 #include <string.h>
+#include <assert.h>
 
 #include "ini.h"
 
@@ -34,9 +35,6 @@ void* ini_realloc(void* ptr, size_t size);
 #define ini_realloc realloc
 #endif
 #endif
-
-#define MAX_SECTION 50
-#define MAX_NAME 50
 
 /* Used by ini_parse_string() to keep track of string parsing state. */
 typedef struct {
@@ -108,9 +106,9 @@ int ini_parse_stream(ini_reader reader, void* stream, ini_handler handler,
 #if INI_ALLOW_REALLOC && !INI_USE_STACK
     char* new_line;
 #endif
-    char section[MAX_SECTION] = "";
+    char section[INI_MAX_SECTION] = "";
 #if INI_ALLOW_MULTILINE
-    char prev_name[MAX_NAME] = "";
+    char prev_name[INI_MAX_NAME] = "";
 #endif
 
     size_t offset;
@@ -121,6 +119,11 @@ int ini_parse_stream(ini_reader reader, void* stream, ini_handler handler,
     int lineno = 0;
     int error = 0;
     char abyss[16];  /* Used to consume input when a line is too long. */
+    size_t abyss_len;
+
+    assert(reader != NULL);
+    assert(stream != NULL);
+    assert(handler != NULL);
 
 #if !INI_USE_STACK
     line = (char*)ini_malloc(INI_INITIAL_ALLOC);
@@ -164,7 +167,8 @@ int ini_parse_stream(ini_reader reader, void* stream, ini_handler handler,
             while (reader(abyss, sizeof(abyss), stream) != NULL) {
                 if (!error)
                     error = lineno;
-                if (abyss[strlen(abyss) - 1] == '\n')
+                abyss_len = strlen(abyss);
+                if (abyss_len > 0 && abyss[abyss_len - 1] == '\n')
                     break;
             }
         }
@@ -240,6 +244,9 @@ int ini_parse_stream(ini_reader reader, void* stream, ini_handler handler,
 #if INI_ALLOW_NO_VALUE
                 *end = '\0';
                 name = ini_rstrip(start, end);
+#if INI_ALLOW_MULTILINE
+                ini_strncpy0(prev_name, name, sizeof(prev_name));
+#endif
                 if (!HANDLER(user, section, name, NULL) && !error)
                     error = lineno;
 #else
@@ -265,7 +272,8 @@ int ini_parse_stream(ini_reader reader, void* stream, ini_handler handler,
 /* See documentation in header file. */
 int ini_parse_file(FILE* file, ini_handler handler, void* user)
 {
-    return ini_parse_stream((ini_reader)fgets, file, handler, user);
+    int error = ini_parse_stream((ini_reader)fgets, file, handler, user);
+    return ferror(file) ? -3 : error;
 }
 
 /* See documentation in header file. */

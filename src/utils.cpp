@@ -231,15 +231,15 @@ std::string nplex::resolve_pattern(const std::string &pattern, std::pair<rev_t, 
     char buf[64] = {0};
     std::string str = pattern;
     std::time_t t = std::time(nullptr);
-    std::tm *tmp = std::localtime(&t);
+    std::tm tm_local;
 
     replace_all(str, "%q", std::to_string(rev_range.first));
     replace_all(str, "%Q", std::to_string(rev_range.second));
 
-    if (tmp == nullptr)
+    if (localtime_r(&t, &tm_local) == nullptr)
         throw nplex::nplex_exception("localtime failed: {}", std::strerror(errno));
 
-    if (std::strftime(buf, sizeof(buf), str.c_str(), tmp) == 0)
+    if (std::strftime(buf, sizeof(buf), str.c_str(), &tm_local) == 0)
         throw nplex::nplex_exception("strftime failed");
 
     return std::string(buf);

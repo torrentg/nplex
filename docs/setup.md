@@ -81,9 +81,9 @@ After running, the Nplex data directory contains:
 | `nplex.ini` | Configuration file (created if not exist) |
 | `journal.dat` | Append-only transaction journal |
 | `journal.idx` | Journal index file (recreated if removed) |
-| `journal-<rev>.dat` | Archived transaction journal |
-| `journal-<rev>.idx` | Archived journal index file |
-| `snapshot-<rev>.dat` | Periodic snapshots (created according to config file rules) |
+| `journal-XXX.dat` | Archived journals (created according to config file rules) |
+| `journal-XXX.idx` | Archived journal index files |
+| `snapshot-XXX.dat` | Periodic snapshots (created according to config file rules) |
 | `nplex.log` | Log file (when running as daemon with `-d`) |
 
 ### Running a client
@@ -191,8 +191,9 @@ lizard -C 20 --language cpp --exclude src/schema.hpp src/*.[ch]pp
 | [base64](https://github.com/tobiaslocker/base64) | Base64 encoder / decoder | MIT |
 | [utf8.h](https://github.com/sheredom/utf8.h) | UTF-8 string functions | Unlicense |
 | [inih](https://github.com/benhoyt/inih) | INI file parser | BSD-3-Clause |
-| [fast-crc32](https://github.com/corsix/fast-crc32/) | Fast CRC32 implementation | MIT, zlib|
-| [doctest](https://github.com/doctest/doctest) | Testing framework | MIT license |
+| [fast-crc32](https://github.com/corsix/fast-crc32/) | Fast CRC32 implementation | MIT, zlib |
+| [croncpp](https://github.com/mariusbancila/croncpp) | A library for handling cron expressions | MIT |
+| [doctest](https://github.com/doctest/doctest) | Testing framework | MIT |
 
 ### Shared (system packages)
 

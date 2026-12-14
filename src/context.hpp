@@ -58,6 +58,7 @@ struct context_t : public std::enable_shared_from_this<context_t>
     void on_updates_written_1(bool success, const std::span<update_t> &updates);
     void on_updates_written_2();
     std::tuple<msgs::SubmitCode, rev_t> try_commit(const msgs::SubmitRequest *msg, const user_ptr &user);
+    void do_cron_tasks();
     void maintenance();
 
   private: // members
@@ -72,6 +73,7 @@ struct context_t : public std::enable_shared_from_this<context_t>
     std::unique_ptr<uv_async_t> m_async_updates_written;    // Async handle for updates written notification
     std::unique_ptr<uv_async_t> m_async_stop_loop;          // Async handle to stop the loop
     std::unique_ptr<uv_timer_t> m_maintenance_timer;        // Timer for maintenance tasks
+    std::unique_ptr<uv_timer_t> m_cron_timer;               // Timer for cron tasks
     context_params_t m_params;                              // Context parameters (network + snapshot)
     session_set_t m_sessions;                               // Set of current sessions
     user_map_t m_users;                                     // Users in config file (pwd, permissions, etc)
@@ -81,6 +83,7 @@ struct context_t : public std::enable_shared_from_this<context_t>
     rev_t m_last_persisted_rev = 0;                         // Last revision written to storage
     gto::cqueue<update_t> m_cache;                          // Cached updates in revision order
     std::size_t m_cache_bytes = 0;                          // Approximate serialized size of cached updates
+    std::size_t m_scheduled_tasks = 0;                      // Scheduled cron tasks (bitmask)
 
   private: // methods
 
@@ -88,6 +91,8 @@ struct context_t : public std::enable_shared_from_this<context_t>
     void publish_updates(std::span<const update_t> updates);// Publishes updates to all sessions
     void update_cache(std::vector<update_t> &updates);      // Update in-memory cache with new commits
     void check_for_snapshot();                              // Checks if a new snapshot is needed
+    void schedule_next_cron();                              // Schedules the next cron task
+    void do_snapshot();                                     // Creates a new snapshot
 };
 
 using context_ptr = std::shared_ptr<context_t>;

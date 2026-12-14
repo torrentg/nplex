@@ -408,7 +408,7 @@ target_compile_definitions(
 
 target_include_directories(
     nplex_lib
-    PUBLIC
+    SYSTEM PUBLIC
     ${LIBUV_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/deps
 )

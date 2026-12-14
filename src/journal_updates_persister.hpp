@@ -64,8 +64,9 @@ class journal_updates_persister_t : public updates_persister_t
     void read_updates(rev_t from_rev, const read_callback_f &on_entry) override;
     void write_updates(const std::span<update_entry_t> &entries, std::size_t &num_writes) override;
 
-    void maintenance();
     bool update_catalog(bool force = false);
+    void maintenance();
+    bool rotate();
 
   private:
 
@@ -86,7 +87,6 @@ class journal_updates_persister_t : public updates_persister_t
     std::pair<rev_t, rev_t> get_journal_range() const;
     std::pair<std::span<update_entry_t>, bool> select_write_batch(std::span<update_entry_t> entries);
     std::size_t write_batch(std::span<update_entry_t> entries, std::size_t &num_writes);
-    bool rotate();
 };
 
 } // namespace nplex
