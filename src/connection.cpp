@@ -1,4 +1,5 @@
 #include "connection.hpp"
+#include "context.hpp"
 #include "session.hpp"
 #include "logger.hpp"
 #include "proxy.hpp"
@@ -60,6 +61,26 @@ static int get_peeraddr(const uv_tcp_t *con, char *str, std::size_t len)
     }
 
     return UV_EAI_FAMILY;
+}
+
+static bool is_trusted_host(const nplex::addr_t &addr, const std::string &trusted_hosts)
+{
+    if (trusted_hosts.empty())
+        return true;
+
+    const char *p = trusted_hosts.c_str();
+
+    while (*p)
+    {
+        std::string_view item(p);
+
+        if (item == addr.host())
+            return true;
+
+        p += item.size() + 1;
+    }
+
+    return false;
 }
 
 static void cb_tcp_alloc(uv_handle_t *handle, std::size_t suggested_size, uv_buf_t *buf)
@@ -473,11 +494,20 @@ void nplex::connection_s::on_tcp_alloc(uv_buf_t *buf)
 
 bool nplex::connection_s::process_proxy_header()
 {
+    auto &params = static_cast<context_t *>(m_tcp.loop->data)->params();
+
     auto rc = get_proxy_header_length(m_input_msg);
 
-    // Case: invalid proxy header (considered as proxy header not present)
+    // Case: proxy header not present or invalid proxy header
     if (rc < 0)
+    {
+        if (params.proxy_protocol == nplex::proxy_protocol_e::REQUIRED) {
+            disconnect(ERR_PROXY_HEADER);
+            return false;
+        }
+
         return true;
+    }
 
     std::size_t len = static_cast<std::size_t>(rc);
 
@@ -485,7 +515,18 @@ bool nplex::connection_s::process_proxy_header()
     if (len == 0)
         return false;
 
-    // Case: valid proxy header
+    // Case: proxy header available
+    if (params.proxy_protocol == nplex::proxy_protocol_e::NONE) {
+        disconnect(ERR_PROXY_HEADER);
+        return false;
+    }
+
+    // At this point m_addr contains the peer (proxy) ip address
+    if (!is_trusted_host(m_addr, params.proxy_trusted_hosts)) {
+        disconnect(ERR_PROXY_HEADER);
+        return false;
+    }
+
     try
     {
         m_addr = parse_proxy_header(m_input_msg.substr(0, len));
@@ -523,8 +564,8 @@ void nplex::connection_s::on_tcp_read(ssize_t nread, const uv_buf_t *buf)
         return;
     }
 
-    if (m_stats.recv_bytes == 0)
-        process_proxy_header();
+    if (m_stats.recv_bytes == 0 && !process_proxy_header())
+        return; 
 
     while (true)
     {

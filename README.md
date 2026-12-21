@@ -72,7 +72,6 @@ Currently available:
 | Clients | Tens of concurrent clients (~50) |
 | Data size | Must fit in memory (~300 MB) |
 | Configuration | Clients are pre-declared in config file |
-| Encryption | TLS not yet implemented |
 | Admin console | Not yet available |
 | Metrics | No Prometheus/SNMP export yet |
 | Replication | No Raft-based replication yet |
@@ -105,7 +104,8 @@ Several modules share configuration and live data through Nplex:
 - **Display** — A web application (e.g. Java) serving dashboards over HTTPS + WebSockets.
   Shows a command panel (alarms, KPIs), SVG-based system diagrams, and live data updates
   powered by Nplex reactivity + WebSockets.
-- **nplex** — It manages system configuration and state preservation while ensuring durable data persistence and integrity. Controlled redistribution of data across components.
+- **nplex** — It manages system configuration and state preservation while ensuring durable
+  data persistence and integrity. Controlled redistribution of data across components.
 
 ## Project Status
 
@@ -115,7 +115,7 @@ Several modules share configuration and live data through Nplex:
   - Modern, pragmatic C++20 — clarity and simplicity over cleverness.
   - Code quality checked with static analysis, Valgrind, and sanitizers.
 - Not yet profiled — there is room for performance optimization.
-- Missing lateral features to become a full product (TLS, admin console, metrics…).
+- Missing some features to become a full product (replication, metrics, ...).
 - Active development is not planned unless there is community interest.
 - No active installations at this time.
 

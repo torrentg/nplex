@@ -2,6 +2,8 @@
 
 #include "addr.hpp"
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace nplex {
 
@@ -9,6 +11,13 @@ enum class lag_policy_e : std::uint8_t
 {
     RESYNC,
     DISCONNECT
+};
+
+enum class proxy_protocol_e : std::uint8_t
+{
+    NONE,
+    OPTIONAL,
+    REQUIRED
 };
 
 struct context_params_t
@@ -22,6 +31,8 @@ struct context_params_t
     std::size_t snapshot_max_bytes = 0;             // Maximum bytes between two snapshots (0 = unlimited).
     std::string journal_cron = "";                  // Cron expression for journal rotation (empty = disabled).
     std::string snapshot_cron = "";                 // Cron expression for snapshot creation (empty = disabled).
+    std::string proxy_trusted_hosts;                // Multi-string of trusted proxy hosts (empty means all hosts are trusted).
+    proxy_protocol_e proxy_protocol{};              // Proxy protocol configuration.
 };
 
 struct session_params_t
@@ -30,7 +41,7 @@ struct session_params_t
     std::size_t input_queue_max_bytes = 0;          // Maximum bytes in the input queue (0 = unlimited).
     std::size_t output_queue_max_bytes = 0;         // Maximum bytes in the output queue (0 = unlimited).
     std::uint64_t max_lag_millis = 0;               // Maximum millis between last_persisted_rev and last_processed_rev (0 = unlimited).
-    lag_policy_e lag_policy = lag_policy_e::RESYNC; // Policy applied when a LIVE session exceeds the configured maximum lag
+    lag_policy_e lag_policy{};                      // Policy applied when a LIVE session exceeds the configured maximum lag
 };
 
 struct user_params_t

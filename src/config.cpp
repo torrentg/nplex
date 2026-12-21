@@ -6,6 +6,7 @@
 #include "ini.h"
 #include "croncpp.h"
 #include <fmt/core.h>
+#include <arpa/inet.h>
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -37,6 +38,8 @@ static constexpr const char *SNAPSHOT_MAX_ENTRIES                       = "snaps
 static constexpr const char *SNAPSHOT_MAX_BYTES                         = "snapshot-max-bytes";
 static constexpr const char *SNAPSHOT_CRON                              = "snapshot-cron";
 static constexpr const char *SNAPSHOT_PATTERN                           = "snapshot-pattern";
+static constexpr const char *PROXY_PROTOCOL                             = "proxy_protocol";
+static constexpr const char *PROXY_TRUSTED_HOSTS                        = "proxy_trusted_hosts";
 static constexpr const char *USER_PASSWORD                              = "password";
 static constexpr const char *USER_ACTIVE                                = "active";
 static constexpr const char *USER_CAN_FORCE                             = "can-force";
@@ -70,8 +73,10 @@ static constexpr const char *DEFAULT_JOURNAL_CRON                       = "";
 static constexpr const char *DEFAULT_JOURNAL_PATTERN                    = "%Y%m%d-%q-%Q";
 static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_ENTRIES               = 50000;
 static constexpr std::size_t DEFAULT_SNAPSHOT_MAX_BYTES                 = 50 * 1024 * 1024;
-static constexpr const char *DEFAULT_SNAPSHOT_CRON                     = "";
-static constexpr const char *DEFAULT_SNAPSHOT_PATTERN                  = "%Q";
+static constexpr const char *DEFAULT_SNAPSHOT_CRON                      = "";
+static constexpr const char *DEFAULT_SNAPSHOT_PATTERN                   = "%Q";
+static constexpr nplex::proxy_protocol_e DEFAULT_PROXY_PROTOCOL         = nplex::proxy_protocol_e::OPTIONAL;
+static constexpr const char *DEFAULT_PROXY_TRUSTED_HOSTS                = "127.0.0.1, ::1";
 static constexpr bool        DEFAULT_USER_ACTIVE                        = true;
 static constexpr bool        DEFAULT_USER_CAN_FORCE                     = false;
 static constexpr bool        DEFAULT_USER_CAN_MONITOR                   = false;
@@ -83,8 +88,13 @@ static constexpr std::uint64_t DEFAULT_USER_MAX_LAG_MILLIS              = 30000;
 static constexpr nplex::lag_policy_e  DEFAULT_USER_LAG_POLICY           = nplex::lag_policy_e::RESYNC;
 
 // Output queue policies
-static constexpr std::string   LAG_POLICY_RESYNC                        = "resync";
-static constexpr std::string   LAG_POLICY_DISCONNECT                    = "disconnect";
+static constexpr std::string LAG_POLICY_RESYNC                          = "resync";
+static constexpr std::string LAG_POLICY_DISCONNECT                      = "disconnect";
+
+// Proxy protocol policies
+static constexpr std::string PROXY_PROTOCOL_NONE                        = "none";
+static constexpr std::string PROXY_PROTOCOL_OPTIONAL                    = "optional";
+static constexpr std::string PROXY_PROTOCOL_REQUIRED                    = "required";
 
 // ==========================================================
 // Internal (static) functions
@@ -100,6 +110,21 @@ static std::string to_str(nplex::lag_policy_e policy)
         default:
             assert(false);
             return LAG_POLICY_DISCONNECT;
+    }
+}
+
+static std::string to_str(nplex::proxy_protocol_e protocol)
+{
+    switch (protocol) {
+        case nplex::proxy_protocol_e::NONE:
+            return PROXY_PROTOCOL_NONE;
+        case nplex::proxy_protocol_e::OPTIONAL:
+            return PROXY_PROTOCOL_OPTIONAL;
+        case nplex::proxy_protocol_e::REQUIRED:
+            return PROXY_PROTOCOL_REQUIRED;
+        default:
+            assert(false);
+            return "optional";
     }
 }
 
@@ -158,6 +183,50 @@ static std::string parse_string(std::string_view str)
             break;
         }
     }
+
+    return out;
+}
+
+static std::string_view trim(std::string_view str)
+{
+    std::size_t start = 0;
+    std::size_t end = str.size();
+
+    while (start < end && isspace(str[start])) start++;
+    while (end > start && isspace(str[end - 1])) end--;
+
+    return str.substr(start, end - start);
+}
+
+static std::string parse_multi_string(std::string_view str, char delimiter = ',')
+{
+    std::string out;
+    std::size_t start = 0;
+    std::size_t end = 0;
+
+    auto in = parse_string(str);
+
+    while ((end = in.find(delimiter, start)) != std::string::npos)
+    {
+        auto entry = in.substr(start, end - start);
+        auto trimmed_entry = trim(entry);
+        
+        if (trimmed_entry.empty())
+            throw nplex::nplex_exception("empty entry in multi-string ({})", str);
+
+        out += trimmed_entry;
+        out += '\0';
+        start = end + 1;
+    }
+
+    auto entry = in.substr(start);
+    auto trimmed_entry = trim(entry);
+
+    if (trimmed_entry.empty())
+        throw nplex::nplex_exception("empty entry in multi-string ({})", str);
+
+    out += trimmed_entry;
+    out += '\0';
 
     return out;
 }
@@ -248,7 +317,8 @@ static nplex::lag_policy_e parse_lag_policy(std::string_view str)
         return nplex::lag_policy_e::RESYNC;
     if (str == LAG_POLICY_DISCONNECT)
         return nplex::lag_policy_e::DISCONNECT;
-    throw nplex::nplex_exception("invalid lag policy ({})", str);
+    throw nplex::nplex_exception("invalid lag policy ({}), try '{}', or '{}'", 
+        str, LAG_POLICY_RESYNC, LAG_POLICY_DISCONNECT);
 }
 
 static nplex::acl_t parse_acl(std::string_view str)
@@ -296,10 +366,52 @@ static std::string parse_cron_expression(std::string_view str)
     }
 }
 
+static nplex::proxy_protocol_e parse_proxy_protocol(std::string_view str)
+{
+    if (str == PROXY_PROTOCOL_NONE)
+        return nplex::proxy_protocol_e::NONE;
+    if (str == PROXY_PROTOCOL_OPTIONAL)
+        return nplex::proxy_protocol_e::OPTIONAL;
+    if (str == PROXY_PROTOCOL_REQUIRED)
+        return nplex::proxy_protocol_e::REQUIRED;
+    throw nplex::nplex_exception("invalid proxy protocol ({}), try '{}', '{}', or '{}'", 
+        str, PROXY_PROTOCOL_NONE, PROXY_PROTOCOL_OPTIONAL, PROXY_PROTOCOL_REQUIRED);
+}
+
+static bool is_valid_ip(std::string_view ip)
+{
+    assert(ip.data() && ip.size());
+
+    in_addr ipv4;
+    if (inet_pton(AF_INET, ip.data(), &ipv4) == 1)
+        return true;
+
+    in6_addr ipv6;
+    return (inet_pton(AF_INET6, ip.data(), &ipv6) == 1);
+}
+
+static std::string parse_trusted_hosts(std::string_view str)
+{
+    auto ret = parse_multi_string(str);
+    const char *p = ret.c_str();
+
+    while (*p)
+    {
+        std::string_view item(p);
+
+        if (!is_valid_ip(item))
+            throw nplex::nplex_exception("invalid proxy trusted host ({})", item);
+
+        p += item.size() + 1;
+    }
+
+    return ret;
+}
+
 static void parse_section_main(nplex::config_t *cfg, const char *name, const char *value)
 {
     if (strcmp(name, NETWORK_ADDR) == 0) {
-        cfg->context.addr = nplex::addr_t{value};
+        cfg->context.addr = nplex::addr_t{parse_string(value)};
     } else if (strcmp(name, LOG_LEVEL) == 0) {
         cfg->log_level = nplex::parse_log_level(value);
     } else if (strcmp(name, MAX_SESSIONS) == 0) {
@@ -342,6 +454,10 @@ static void parse_section_main(nplex::config_t *cfg, const char *name, const cha
         cfg->context.cache_max_entries = parse_uint(value);
     } else if (strcmp(name, CACHE_MAX_BYTES) == 0) {
         cfg->context.cache_max_bytes = parse_bytes(value);
+    } else if (strcmp(name, PROXY_PROTOCOL) == 0) {
+        cfg->context.proxy_protocol = parse_proxy_protocol(value);
+    } else if (strcmp(name, PROXY_TRUSTED_HOSTS) == 0) {
+        cfg->context.proxy_trusted_hosts = parse_trusted_hosts(value);
     } else {
         throw nplex::nplex_exception("unrecognized entry '{}'", name);
     }
@@ -432,6 +548,8 @@ static void set_defaults(nplex::config_t &cfg)
     cfg.context.addr = nplex::addr_t{DEFAULT_NETWORK_ADDR};
     cfg.context.max_sessions = DEFAULT_MAX_SESSIONS;
     cfg.context.msg_max_bytes = DEFAULT_MSG_MAX_BYTES;
+    cfg.context.proxy_protocol = DEFAULT_PROXY_PROTOCOL;
+    cfg.context.proxy_trusted_hosts = DEFAULT_PROXY_TRUSTED_HOSTS;
 
     // Storage defaults
     cfg.storage.fsync = DEFAULT_FSYNC;
@@ -543,6 +661,8 @@ void nplex::config_t::save(const fs::path &filepath) const
     ofs << NETWORK_ADDR << " = " << context.addr.str() << std::endl;
     ofs << LOG_LEVEL << " = " << to_string(log_level) << std::endl;
     ofs << FSYNC << " = " << fmt::format("{}", storage.fsync) << std::endl;
+    ofs << PROXY_PROTOCOL << " = " << to_str(context.proxy_protocol) << std::endl;
+    ofs << PROXY_TRUSTED_HOSTS << " = " << context.proxy_trusted_hosts << std::endl;
     ofs << std::endl;
 
     ofs << MAX_SESSIONS << " = " << context.max_sessions << std::endl;

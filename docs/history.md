@@ -1,17 +1,17 @@
 # The Story Behind Nplex
 
-This is not a technical document. It is the story of how Nplex came to be — the motivations,
+This is not a technical document. It is the story of how Nplex came to be - the motivations,
 the detours, the failures, and the lessons learned along the way.
 
 ## Where It Started
 
 Two professional experiences planted the seed. Different companies, different teams, different
-technologies — but a shared pattern: real-time data, shared state, SCADA-like scenarios where
+technologies - but a shared pattern: real-time data, shared state, SCADA-like scenarios where
 dozens of components need to see the same picture at the same time. Both projects were
 successful. Both shipped. Both left me with a quiet, persistent feeling that things could be
 done better.
 
-The first was a car chassis assembly line — robots controlled by PLCs, passing parts from
+The first was a car chassis assembly line - robots controlled by PLCs, passing parts from
 station to station. We built the entire supervision layer from scratch in roughly four months
 using Splunk: real-time displays, KPIs, alarms, traceability, dashboards across multiple
 screens. It was an all-in-one solution and it felt like magic. But the licensing costs were
@@ -19,7 +19,7 @@ steep, the server burned 20% CPU just to breathe, and the "real-time" was measur
 not milliseconds. For a dashboard that is fine. For closed-loop control, it is a different
 story entirely.
 
-The second was a control room for a metro line — a massive project spanning over four years,
+The second was a control room for a metro line - a massive project spanning over four years,
 around fifteen people full-time, across multiple sites. The stack was RabbitMQ with roughly
 twelve Java micro-services handling a few hundred transactions per second at peak. Java was
 the right choice for a large and rotating team. But each "micro"-service consumed over a 
@@ -28,44 +28,44 @@ introduced periodic freezes.
 
 Both experiences were victories. The systems worked. The clients were satisfied. But I kept a
 private list of things I would do differently if I ever had the chance to start from a blank
-page — less overhead, true millisecond latency, a smaller footprint, and the kind of reactivity
+page - less overhead, true millisecond latency, a smaller footprint, and the kind of reactivity
 that lets every component in the system respond to change the instant it happens.
 
 ## The Road to Nplex
 
 That blank page, turned out to be a very long road, with a few dead ends.
 
-The idea was simple, almost naïve: build a **reactive, high-performance key-value database** —
-sub-millisecond commits, over 10,000 transactions per second — a kind of distributed spreadsheet
+The idea was simple, almost naïve: build a **reactive, high-performance key-value database** -
+sub-millisecond commits, over 10,000 transactions per second - a kind of distributed spreadsheet
 where every value could be a formula referencing other values, and modifying one would cascade
 through its dependents in real time.
 
 That idea took roughly **six years** to materialize into what Nplex is today. Not six years of
-uninterrupted work — there were long stretches of inactivity, months where the project sat
+uninterrupted work - there were long stretches of inactivity, months where the project sat
 untouched while life demanded attention elsewhere. But the thread was always there, waiting to
 be picked up again: early mornings in the quiet hours before work, weekends carved out between 
 errands, holidays spent refactoring instead of resting.
 
-The first attempt — **memdb** — was not born from wisdom. It was born from impatience. Replication seemed like the most exciting part of the problem, so that is where I started — no server, no client, no database, just replication. And not by reading what others had already done. No. I would design my own consensus mechanism. Something better, obviously, than anything that had been peer-reviewed and battle-tested over decades. Looking back, the word that comes to mind is *reckless*. The codebase swelled past thirty thousand lines across more than a hundred substantial commits. And what did all that effort produce? A replication layer for a database that did not yet exist. memdb collapsed under its own ambition before a single key-value pair was ever stored.
+The first attempt - **memdb** - was not born from wisdom. It was born from impatience. Replication seemed like the most exciting part of the problem, so that is where I started - no server, no client, no database, just replication. And not by reading what others had already done. No. I would design my own consensus mechanism. Something better, obviously, than anything that had been peer-reviewed and battle-tested over decades. Looking back, the word that comes to mind is *reckless*. The codebase swelled past thirty thousand lines across more than a hundred substantial commits. And what did all that effort produce? A replication layer for a database that did not yet exist. memdb collapsed under its own ambition before a single key-value pair was ever stored.
 
-The second attempt — **raft6** — was wiser, at least at first. This time I did the reading. I studied distributed systems properly, worked through the Raft paper, and understood the consensus problem from first principles. Armed with new knowledge and a head full of design patterns, I tried to build the entire system behind clean hexagonal layers: isolate everything, abstract everything, make every boundary testable. In practice, with an event loop at the core, it was an architectural nightmare. Fifteen thousand lines of code, two hundred and fifty commits, and the project drowned in its own layers of indirection.
+The second attempt - **raft6** - was wiser, at least at first. This time I did the reading. I studied distributed systems properly, worked through the Raft paper, and understood the consensus problem from first principles. Armed with new knowledge and a head full of design patterns, I tried to build the entire system behind clean hexagonal layers: isolate everything, abstract everything, make every boundary testable. In practice, with an event loop at the core, it was an architectural nightmare. Fifteen thousand lines of code, two hundred and fifty commits, and the project drowned in its own layers of indirection.
 
-The third attempt — **nplex** — was the one that stuck. After two failures, I adopted a deliberately pragmatic stance: no more chasing elegance for its own sake, no more building features before the foundation existed. Start with the basics — a server, a client, a store, a journal — and let complexity grow only when justified by real needs. Nplex reused parts of the previous attempts where they made sense and discarded the rest without ceremony. It was also the project where I decided to draw a line: ship what works, accept the limitations, and close the chapter. If it grows, it will be because someone else finds it useful — not because I cannot stop tinkering.
+The third attempt - **nplex** - was the one that stuck. After two failures, I adopted a deliberately pragmatic stance: no more chasing elegance for its own sake, no more building features before the foundation existed. Start with the basics - a server, a client, a store, a journal - and let complexity grow only when justified by real needs. Nplex reused parts of the previous attempts where they made sense and discarded the rest without ceremony. It was also the project where I decided to draw a line: ship what works, accept the limitations, and close the chapter. If it grows, it will be because someone else finds it useful - not because I cannot stop tinkering.
 
-Along the way, several pieces of code proved self-contained enough to become independent libraries. They are children of Nplex — born from its needs, shaped by its constraints. They may lack the ambition of the parent project, but they are solid, tested, and public, and I am proud of each one of them.
+Along the way, several pieces of code proved self-contained enough to become independent libraries. They are children of Nplex - born from its needs, shaped by its constraints. They may lack the ambition of the parent project, but they are solid, tested, and public, and I am proud of each one of them.
 
 | Project | Description | Why it exists |
 |---------|-------------|---------------|
-| [cstring](https://github.com/torrentg/cstring) | Immutable C-string with reference counting | `std::shared_ptr<std::string>` is heavy (control block, weak count, `size_t` overhead). Nplex uses cstring for values — automatic memory management, thread-safe, lightweight. |
+| [cstring](https://github.com/torrentg/cstring) | Immutable C-string with reference counting | `std::shared_ptr<std::string>` is heavy (control block, weak count, `size_t` overhead). Nplex uses cstring for values - automatic memory management, thread-safe, lightweight. |
 | [journal](https://github.com/torrentg/journal) | Log-structured append-only storage | A full database (PostgreSQL, SQLite) would be overkill for sequential writes. journal is minimal, efficient, and purpose-built. |
 | [cqueue](https://github.com/torrentg/cqueue) | Circular queue | Used in several places within Nplex. Surprisingly absent from the C++ standard library. |
-| [expr](https://github.com/torrentg/expr) | Expression evaluator | Designed for the "computable values" part of the original vision — the spreadsheet dream. Not used in Nplex itself, but born from the same effort. |
+| [expr](https://github.com/torrentg/expr) | Expression evaluator | Designed for the "computable values" part of the original vision - the spreadsheet dream. Not used in Nplex itself, but born from the same effort. |
 
 ## Lessons Learned
 
 The lessons learned here are nothing extraordinary; they’ve been written and repeated in countless books and articles. I’ve stumbled over almost all of them.
 
-**Don't start from the roof.** It is tempting to begin with the most intellectually stimulating part of a project, but a replication layer without a database underneath is a roof without walls. I learned that you must build the boring, foundational parts first—those are what everything else stands on.
+**Don't start from the roof.** It is tempting to begin with the most intellectually stimulating part of a project, but a replication layer without a database underneath is a roof without walls. I learned that you must build the boring, foundational parts first-those are what everything else stands on.
 
 **Don't reinvent the wheel.** I spent months designing a consensus algorithm that already existed in textbooks. The temptation to build everything from scratch is real. But someone else has almost certainly faced the same challenge before, thought it through more carefully, and written about it.
 
@@ -73,7 +73,7 @@ The lessons learned here are nothing extraordinary; they’ve been written and r
 
 **Avoid shiny distractions.** At one point I started writing a client in Node.js. On another occasion, I modeled keys with four hierarchical levels for optimized lookup. In both cases it was interesting and educational, but a waste of time relative to the project's goals.
 
-**When OOP gets in the way.** libuv is written in C and imposes C-style ownership. I tried using uvw (a C++ wrapper) and fought it endlessly. The solution was to work with libuv's idioms, not against them. Likewise, disk access is best done directly with the system API—sometimes a simple write() is all you need. Sometimes a struct is enough. Not everything needs a class with inheritance, encapsulation, and visitor patterns. Public visibility is not a sin if it is not exposed to the user. new/delete can be appropriate when ownership is clear.
+**When OOP gets in the way.** libuv is written in C and imposes C-style ownership. I tried using uvw (a C++ wrapper) and fought it endlessly. The solution was to work with libuv's idioms, not against them. Likewise, disk access is best done directly with the system API-sometimes a simple write() is all you need. Sometimes a struct is enough. Not everything needs a class with inheritance, encapsulation, and visitor patterns. Public visibility is not a sin if it is not exposed to the user. new/delete can be appropriate when ownership is clear.
 
 **Use the tools the language provides.** I avoided dynamic polymorphism for fear of performance loss, and ended up with convoluted template machinery that saved nanoseconds in a system where the bottleneck was always the network or disk. A virtual method costs nothing meaningful when you are waiting for a TCP packet.
 
@@ -84,10 +84,10 @@ The lessons learned here are nothing extraordinary; they’ve been written and r
 ## Final Thoughts
 
 Nplex is the result of years of stolen hours. It works. It is fast. It is small. It does what
-it set out to do. But it is also incomplete — there are features missing, rough edges unpolished,
-and entire capabilities (TLS, admin console, replication) that exist only as lines in a TODO file.
+it set out to do. But it is also incomplete - there are features missing, rough edges unpolished,
+and entire capabilities (admin console, replication) that exist only as lines in a TODO file.
 
 Whether it grows beyond this point depends on whether anyone else finds it useful. If you are
-reading this and see potential, reach out. If not, the project will remain as it is — a working
+reading this and see potential, reach out. If not, the project will remain as it is - a working
 proof of concept and a personal record of what one person can build, stealing an hour of sleep 
 each morning, day after day.

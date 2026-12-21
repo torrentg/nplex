@@ -4,6 +4,9 @@ The configuration file ([`nplex.ini`](../conf/nplex.ini)) uses the INI format.
 
 Below is a complete reference of all parameters.
 
+Comments can be introduced with either `#` or `;`. \
+String values may be enclosed in double quotes, but this is optional.
+
 ## Global Section
 
 | Parameter | Default | Description |
@@ -11,6 +14,8 @@ Below is a complete reference of all parameters.
 | `addr` | `localhost:14022` | Address and port to listen on. |
 | `log-level` | `info` | Log verbosity.<br/>Supported values: `trace`, `debug`, `info`, `warning`, `error`. |
 | `fsync` | `false` | Call fsync after journal writes (slow). |
+| `proxy-protocol` | `optional` | Proxy protocol policy.<br/>Supported values: `none`, `optional`, `required`. |
+| `proxy-trusted-hosts` | `"127.0.0.1, ::1"` | Comma-separated list of trusted proxy hosts.<br/>Empty value means all hosts are trusted. |
 | `max-sessions` | `64` | Maximum number of concurrent sessions.<br/>`0` for unlimited. |
 | `msg-max-bytes` | `2MB` | Limits the number of updates in a single network message.<br/>`0` for unlimited. |
 | `write-queue-max-entries` | `1000` | Maximum queued updates awaiting disk write.<br/>`0` for unlimited. |

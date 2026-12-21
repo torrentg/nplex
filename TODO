@@ -52,13 +52,6 @@
 * Add all configurable parameters as 'hidden' parameters
   - Similar to input-queue-max-bytes
   - See static constexpr definitions in session.cpp
-* Add support for proxy-protocol
-  - Use haproxy app to manage SSL
-  - Implements support for proxy-protocol
-  - Use library libproxyprotocol (supports v1 and v2)
-  - Additional config entries
-    - proxy_protocol = none|optional|required
-    - proxy_trusted_hosts = 127.0.0.1, ::1
 * addr_t improvements
   - Move private to bottom
   - Add constructor addr_t(const char *str, uint16_t port)
