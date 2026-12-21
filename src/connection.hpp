@@ -177,6 +177,7 @@ struct connection_s
     void start_timer_lag();
     void enable_keepalive();
     void enable_lag_detection();
+    bool process_proxy_header();
 };
 
 /**

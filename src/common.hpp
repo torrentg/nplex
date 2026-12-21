@@ -37,6 +37,7 @@
 #define ERR_MAX_LAG_EXCEEDED    1011
 #define ERR_OUT_OF_SYNC         1012
 #define ERR_DATA_RETRIEVAL      1013
+#define ERR_PROXY_HEADER        1014
 
 #define UNUSED(x)               (void)(x)
 
@@ -54,7 +55,7 @@ using value_t = gto::cstring;
 //! Database timestamps (milliseconds from epoch time).
 using millis_t = std::chrono::milliseconds;
 
-//! User name (string),
+//! User name (string).
 using username_t = gto::cstring;
 
 //! Transaction or update metadata.

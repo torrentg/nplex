@@ -333,6 +333,8 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/deps/journal.h
     ${CMAKE_CURRENT_LIST_DIR}/deps/match.c
     ${CMAKE_CURRENT_LIST_DIR}/deps/match.h
+    ${CMAKE_CURRENT_LIST_DIR}/deps/proxy_protocol.c
+    ${CMAKE_CURRENT_LIST_DIR}/deps/proxy_protocol.h
     ${CMAKE_CURRENT_LIST_DIR}/deps/utf8.h
     ${CMAKE_CURRENT_LIST_DIR}/src/addr.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/addr.hpp
@@ -359,6 +361,8 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/src/logger.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/params.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/persister.hpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/proxy.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/proxy.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/readme_template.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/readme_template.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/schema.hpp
@@ -418,6 +422,13 @@ set_source_files_properties(
     PROPERTIES 
     COMPILE_DEFINITIONS _GNU_SOURCE
     COMPILE_OPTIONS "-Wno-useless-cast;-Wno-sign-conversion;-Wno-conversion"
+)
+
+set_source_files_properties(
+    ${CMAKE_CURRENT_LIST_DIR}/deps/proxy_protocol.c
+    PROPERTIES 
+    COMPILE_DEFINITIONS _GNU_SOURCE
+    COMPILE_OPTIONS "-Wno-useless-cast;-Wno-sign-conversion;-Wno-sign-compare;-Wno-conversion"
 )
 
 set_source_files_properties(

@@ -130,7 +130,7 @@ class storage_t
      * @param[in] timestamp Snapshot timestamp.
      * @param[in] data Serialized snapshot payload.
      */
-    void write_snapshot(rev_t rev, millis_t timestamp, const std::string_view &data);
+    void write_snapshot(rev_t rev, millis_t timestamp, std::string_view data);
 
   private:
 

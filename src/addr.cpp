@@ -32,7 +32,7 @@ namespace {
     }
 }
 
-nplex::addr_t::addr_t(const std::string_view &str)
+nplex::addr_t::addr_t(std::string_view str)
 {
     auto pos = str.find_last_of(':');
 

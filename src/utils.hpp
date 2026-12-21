@@ -96,7 +96,7 @@ std::uint32_t ntohl_ptr(const char *ptr);
  * 
  * @return true or false.
  */
-bool is_valid_key(const std::string_view &key);
+bool is_valid_key(std::string_view key);
 inline bool is_valid_key(const char *key) { return (key && is_valid_key(std::string_view{key})); }
 inline bool is_valid_key(const key_t &key) { return is_valid_key(key.view()); }
 
@@ -159,7 +159,7 @@ std::string crud_to_string(std::uint8_t crud);
  * 
  * @exception std::invalid_argument If the input string is not in the correct format.
  */
-std::uint8_t parse_crud(const std::string_view &str);
+std::uint8_t parse_crud(std::string_view str);
 
 /** 
  * Parse a log level from its string representation.
@@ -168,7 +168,7 @@ std::uint8_t parse_crud(const std::string_view &str);
  * 
  * @return Parsed log level.
  */
-log_level_e parse_log_level(const std::string_view &str);
+log_level_e parse_log_level(std::string_view str);
 
 /**
  * Convert a log level to its string representation.

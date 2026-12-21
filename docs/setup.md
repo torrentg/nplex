@@ -175,6 +175,9 @@ cloc --exclude-content="automatically generated" src
 # Code complexity
 pip install lizard
 lizard -C 20 --language cpp --exclude src/schema.hpp src/*.[ch]pp
+
+# HAProxy redirecting to Nplex
+haproxy -db -f conf/haproxy.cfg
 ```
 
 ## Dependencies
@@ -183,7 +186,7 @@ lizard -C 20 --language cpp --exclude src/schema.hpp src/*.[ch]pp
 
 | Library | Description | License |
 |---------|-------------|---------|
-| [FastGlobbing](https://github.com/Robert-van-Engelen/FastGlobbing) | Wildcard pattern matching | CPOL |
+| [FastGlobbing](https://github.com/Robert-van-Engelen/FastGlobbing) | Wildcard pattern matching | BSD-3, CPOL |
 | [counted_ptr](https://github.com/torrentg/counted_ptr) | Reference-counted smart pointer | MIT |
 | [cstring](https://github.com/torrentg/cstring) | Immutable C-string with reference counting | LGPL-3.0 |
 | [journal](https://github.com/torrentg/journal) | Log-structured append-only storage | MIT |
@@ -193,6 +196,7 @@ lizard -C 20 --language cpp --exclude src/schema.hpp src/*.[ch]pp
 | [inih](https://github.com/benhoyt/inih) | INI file parser | BSD-3-Clause |
 | [fast-crc32](https://github.com/corsix/fast-crc32/) | Fast CRC32 implementation | MIT, zlib |
 | [croncpp](https://github.com/mariusbancila/croncpp) | A library for handling cron expressions | MIT |
+| [libproxyprotocol](https://github.com/kosmas-valianos/libproxyprotocol) | Proxy protocol parsing library | LGPL-3.0 |
 | [doctest](https://github.com/doctest/doctest) | Testing framework | MIT |
 
 ### Shared (system packages)

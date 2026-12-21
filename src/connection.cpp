@@ -1,8 +1,8 @@
 #include "connection.hpp"
 #include "session.hpp"
 #include "logger.hpp"
+#include "proxy.hpp"
 #include "utils.hpp"
-#include <flatbuffers/flatbuffers.h>
 #include <arpa/inet.h>
 #include <cassert>
 
@@ -471,6 +471,36 @@ void nplex::connection_s::on_tcp_alloc(uv_buf_t *buf)
     buf->len = m_input_buffer.size();
 }
 
+bool nplex::connection_s::process_proxy_header()
+{
+    auto rc = get_proxy_header_length(m_input_msg);
+
+    // Case: invalid proxy header (considered as proxy header not present)
+    if (rc < 0)
+        return true;
+
+    std::size_t len = static_cast<std::size_t>(rc);
+
+    // Case: incomplete proxy header, wait for more data
+    if (len == 0)
+        return false;
+
+    // Case: valid proxy header
+    try
+    {
+        m_addr = parse_proxy_header(m_input_msg.substr(0, len));
+        m_input_msg.erase(0, len);
+        m_stats.recv_bytes += len;
+        return true;
+    }
+    catch (const std::runtime_error &e)
+    {
+        LOG_WARN("Proxy header error from {}: {}", m_addr.str(), e.what());
+        disconnect(ERR_PROXY_HEADER);
+        return false;
+    }
+}
+
 void nplex::connection_s::on_tcp_read(ssize_t nread, const uv_buf_t *buf)
 {
     if (nread == 0)
@@ -492,6 +522,9 @@ void nplex::connection_s::on_tcp_read(ssize_t nread, const uv_buf_t *buf)
         disconnect(ERR_INPUT_OVERFLOW);
         return;
     }
+
+    if (m_stats.recv_bytes == 0)
+        process_proxy_header();
 
     while (true)
     {

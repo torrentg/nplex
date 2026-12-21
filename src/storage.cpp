@@ -143,7 +143,7 @@ bool nplex::storage_t::write_update_async(update_t &&upd)
     return m_writer_thread.write(std::move(upd));
 }
 
-void nplex::storage_t::write_snapshot(rev_t rev, millis_t timestamp, const std::string_view &data)
+void nplex::storage_t::write_snapshot(rev_t rev, millis_t timestamp, std::string_view data)
 {
     m_snapshot_persister->write_snapshot(rev, timestamp, data);
 }

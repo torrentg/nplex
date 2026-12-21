@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <cassert>
-#include <stdexcept>
 #include <sys/socket.h>
 
 static constexpr std::size_t MAX_QUEUED_CONNECTIONS = 128;
@@ -18,7 +17,7 @@ static constexpr std::size_t MAX_QUEUED_CONNECTIONS = 128;
 /**
  * Convert an string address to a sockaddr.
  * 
- * This is a blocking function.
+ * This is a blocking function (eventual DNS call).
  * 
  * @param[in] loop Event loop.
  * @param[in] addr Address to convert.
@@ -40,12 +39,12 @@ static struct sockaddr_storage get_sockaddr(uv_loop_t *loop, const nplex::addr_t
     {
         case AF_INET:
             if ((rc = uv_ip4_addr(addr.host().c_str(), addr.port(), reinterpret_cast<sockaddr_in *>(&ret))) != 0)
-                throw std::runtime_error(uv_strerror(rc));
+                throw nplex_exception(uv_strerror(rc));
             break;
 
         case AF_INET6:
             if ((rc = uv_ip6_addr(addr.host().c_str(), addr.port(), reinterpret_cast<sockaddr_in6 *>(&ret))) != 0)
-                throw std::runtime_error(uv_strerror(rc));
+                throw nplex_exception(uv_strerror(rc));
             break;
 
         case AF_UNSPEC:
@@ -59,13 +58,16 @@ static struct sockaddr_storage get_sockaddr(uv_loop_t *loop, const nplex::addr_t
             hints.ai_socktype = SOCK_STREAM;
             hints.ai_protocol = IPPROTO_TCP;
 
+            // Request address info made synchronously
             std::string port = std::to_string(addr.port());
-            if ((rc = uv_getaddrinfo(loop, &req, nullptr, addr.host().c_str(), port.c_str(), &hints)) != 0)
-                throw std::runtime_error(uv_strerror(rc));
+            if ((rc = uv_getaddrinfo(loop, &req, nullptr, addr.host().c_str(), port.c_str(), &hints)) != 0) {
+                if (req.addrinfo) uv_freeaddrinfo(req.addrinfo);
+                throw nplex_exception(uv_strerror(rc));
+            }
 
             if (req.addrinfo->ai_family != AF_INET && req.addrinfo->ai_family != AF_INET6) {
                 uv_freeaddrinfo(req.addrinfo);
-                throw std::runtime_error(fmt::format("Invalid address family: {}", addr.str()));
+                throw nplex_exception(fmt::format("invalid address family: {}", addr.str()));
             }
 
             memmove(&ret, req.addrinfo->ai_addr, req.addrinfo->ai_addrlen);
@@ -74,7 +76,7 @@ static struct sockaddr_storage get_sockaddr(uv_loop_t *loop, const nplex::addr_t
         }
 
         default:
-            throw std::runtime_error(fmt::format("Unrecognized address family: {}", addr.str()));
+            throw nplex_exception(fmt::format("unrecognized address family: {}", addr.str()));
     }
 
     return ret;

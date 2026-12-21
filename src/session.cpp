@@ -625,6 +625,7 @@ const char * nplex::session_t::strerror() const
         case ERR_MAX_LAG_EXCEEDED:  return "max lag exceeded";
         case ERR_OUT_OF_SYNC:       return "out of sync";
         case ERR_DATA_RETRIEVAL:    return "data retrieval error";
+        case ERR_PROXY_HEADER:      return "invalid proxy header";
         default:                    return "unknown error";
     }
 }

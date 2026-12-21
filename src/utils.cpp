@@ -7,14 +7,12 @@
 #include <arpa/inet.h>
 #include <nmmintrin.h>
 
-using namespace std::chrono;
-
 std::uint32_t nplex::ntohl_ptr(const char *ptr)
 {
     return ntohl(*reinterpret_cast<const std::uint32_t *>(ptr));
 }
 
-bool nplex::is_valid_key(const std::string_view &key)
+bool nplex::is_valid_key(std::string_view key)
 {
     const auto *ptr = reinterpret_cast<const utf8_int8_t *>(key.data());
     const auto *end = ptr + key.length();
@@ -58,7 +56,7 @@ std::string nplex::crud_to_string(std::uint8_t crud)
     };
 }
 
-std::uint8_t nplex::parse_crud(const std::string_view &str)
+std::uint8_t nplex::parse_crud(std::string_view str)
 {
     static const char *crud_str = "crud";
     std::uint8_t crud = 0;
@@ -109,16 +107,16 @@ std::string nplex::to_iso8601(millis_t ms_since_epoch)
 __attribute__((target("sse4.2,pclmul")))
 std::uint32_t nplex::crc32(const char *buf, std::size_t len, std::uint32_t crc0)
 {
-    if (buf == NULL || len == 0)
+    if (buf == nullptr || len == 0)
         return crc0;
 
     crc0 = ~crc0;
 
-    for (; len && ((uintptr_t)buf & 7); --len)
+    for (; len && ((std::uintptr_t)buf & 7); --len)
         crc0 = _mm_crc32_u8(crc0, static_cast<unsigned char>(*buf++));
 
     for (; len >= 8; buf += 8, len -= 8)
-        crc0 =  static_cast<std::uint32_t>(_mm_crc32_u64(crc0, *reinterpret_cast<const std::uint64_t *>(buf)));
+        crc0 = static_cast<std::uint32_t>(_mm_crc32_u64(crc0, *reinterpret_cast<const std::uint64_t *>(buf)));
 
     for (; len; --len)
         crc0 = _mm_crc32_u8(crc0, static_cast<unsigned char>(*buf++));
@@ -126,7 +124,7 @@ std::uint32_t nplex::crc32(const char *buf, std::size_t len, std::uint32_t crc0)
     return ~crc0;
 }
 
-nplex::log_level_e nplex::parse_log_level(const std::string_view &str)
+nplex::log_level_e nplex::parse_log_level(std::string_view str)
 {
     using namespace std::string_literals;
 

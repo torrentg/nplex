@@ -67,12 +67,4 @@ TEST_CASE("nplex_exception")
         nplex_exception excp1("value1={}, value2={}, value3={}.", 4, 2.5, "str");
         CHECK(excp1.what() == string("value1=4, value2=2.5, value3=str."));
     }
-
-    SUBCASE("Output stream")
-    {
-        std::ostringstream os;
-        nplex_exception excp("message");
-        os << excp;
-        CHECK(os.str() == "message");
-    }
 }

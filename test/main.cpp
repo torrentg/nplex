@@ -5,7 +5,7 @@
 
 static void init_widen()
 {
-    // we do a first call to _M_widen_init() in order to avoid a helgrind data race warning
+    // We do a first call to _M_widen_init() in order to avoid a helgrind data race warning
     std::ostringstream os{};
     os << "unused" << std::endl;
 }
