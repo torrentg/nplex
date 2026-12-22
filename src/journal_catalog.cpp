@@ -70,7 +70,7 @@ nplex::journal_catalog_builder_t::file_ptr create_file(const fs::path &filepath)
     {
         return std::make_shared<nplex::journal_catalog_builder_t::file_t>(filepath);
     }
-    catch(const std::exception &e)
+    catch (const std::exception &e)
     {
         LOG_WARN("Failed to open {}: {}", filepath.filename().string(), e.what());
         auto file = std::make_shared<nplex::journal_catalog_builder_t::file_t>();

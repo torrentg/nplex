@@ -327,7 +327,7 @@ nplex::journal_ptr nplex::journal_updates_persister_t::get_journal_from_catalog(
         {
             segment.journal = open_journal_file(m_path / segment.file_name, LDB_READONLY | LDB_RECOVER | LDB_CHECK);
         }
-        catch(const std::exception &e)
+        catch (const std::exception &e)
         {
             LOG_WARN("Failed to open journal file {}: {}", segment.file_name, e.what());
             return nullptr;

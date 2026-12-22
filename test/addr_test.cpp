@@ -134,6 +134,13 @@ const host_entry_t invalid_hosts[] = {
     { AF_UNSPEC, "my host.com" }
 };
 
+std::string_view trim_surrounding_brackets(std::string_view str)
+{
+    if (str.starts_with('[') && str.ends_with(']'))
+        return str.substr(1, str.size() - 2);
+    return str;
+}
+
 } // namespace unnamed
 
 TEST_CASE("addr")
@@ -153,7 +160,7 @@ TEST_CASE("addr")
         REQUIRE_NOTHROW(addr = addr_t{server});
 
         if (addr.family() == AF_INET6) 
-            CHECK("[" + addr.host() + "]" == entry.host);
+            CHECK("[" + std::string(addr.host()) + "]" == entry.host);
         else
             CHECK(addr.host() == entry.host);
 
@@ -185,4 +192,44 @@ TEST_CASE("addr")
     CHECK_THROWS_AS(addr_t{"localhost:-1"}, std::exception);
     CHECK_THROWS_AS(addr_t{"localhost:99999"}, std::exception);
     CHECK_THROWS_AS(addr_t{"localhost:100000"}, std::exception);
+}
+
+TEST_CASE("addr create")
+{
+    addr_t addr;
+
+    // valid hosts
+    for (const auto &entry : valid_hosts)
+    {
+        auto host = std::string_view(entry.host);
+        host = trim_surrounding_brackets(host);
+
+        REQUIRE_NOTHROW(addr = addr_t::create(host, 12345));
+
+        if (addr.family() == AF_INET6) 
+            CHECK(std::string(addr.host()) == host);
+        else
+            CHECK(addr.host() == host);
+
+        CHECK(addr.port() == 12345);
+        CHECK(addr.family() == entry.family);
+    }
+
+    // invalid hosts
+    for (const auto &entry : invalid_hosts)
+    {
+        auto host = std::string_view(entry.host);
+        host = trim_surrounding_brackets(host);
+
+        try {
+            auto x = addr_t::create(host, 12345);
+            // some invalid IP4 hosts are valid hostnames (ex: 1, 1.2, etc)
+            // some invalid IP6 hosts without brackets are valid hostnames (ex: [1])
+            CHECK(x.family() == AF_UNSPEC);
+            CHECK((entry.family == AF_INET || entry.family == AF_INET6));
+        }
+        catch (const std::exception &ex) {
+            CHECK(true);
+        }
+    }
 }

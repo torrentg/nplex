@@ -52,10 +52,3 @@
 * Add all configurable parameters as 'hidden' parameters
   - Similar to input-queue-max-bytes
   - See static constexpr definitions in session.cpp
-* addr_t improvements
-  - Move private to bottom
-  - Add constructor addr_t(const char *str, uint16_t port)
-  - Store m_str (host:port)
-  - str() returns a 'const std::string &'
-  - m_host as string_view over m_str (without [] on IP6)
-  - Adapt existing code including tests

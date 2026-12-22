@@ -73,15 +73,9 @@ nplex::addr_t nplex::parse_proxy_header(std::string_view str)
         pp_info_out.src_addr, pp_info_out.src_port, pp_info_out.dst_addr, pp_info_out.dst_port);
 
     assert(static_cast<std::size_t>(rc) == str.length());
-
-    char buf[128] = {0};
-
-    if (std::strchr(pp_info_out.src_addr, ':') != nullptr)
-        snprintf(buf, sizeof(buf), "[%s]:%hu", pp_info_out.src_addr, pp_info_out.src_port);
-    else
-        snprintf(buf, sizeof(buf), "%s:%hu", pp_info_out.src_addr, pp_info_out.src_port);
+    auto addr = nplex::addr_t::create(pp_info_out.src_addr, pp_info_out.src_port);
 
     ::pp_info_clear(&pp_info_out);
 
-    return nplex::addr_t{buf};
+    return addr;
 }

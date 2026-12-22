@@ -31,19 +31,20 @@ static struct sockaddr_storage get_sockaddr(uv_loop_t *loop, const nplex::addr_t
     using namespace nplex;
 
     int rc = 0;
+    std::string host{addr.host()};
     sockaddr_storage ret;
 
     std::memset(&ret, 0, sizeof(ret));
 
-    switch(addr.family())
+    switch (addr.family())
     {
         case AF_INET:
-            if ((rc = uv_ip4_addr(addr.host().c_str(), addr.port(), reinterpret_cast<sockaddr_in *>(&ret))) != 0)
+            if ((rc = uv_ip4_addr(host.c_str(), addr.port(), reinterpret_cast<sockaddr_in *>(&ret))) != 0)
                 throw nplex_exception(uv_strerror(rc));
             break;
 
         case AF_INET6:
-            if ((rc = uv_ip6_addr(addr.host().c_str(), addr.port(), reinterpret_cast<sockaddr_in6 *>(&ret))) != 0)
+            if ((rc = uv_ip6_addr(host.c_str(), addr.port(), reinterpret_cast<sockaddr_in6 *>(&ret))) != 0)
                 throw nplex_exception(uv_strerror(rc));
             break;
 
@@ -60,7 +61,7 @@ static struct sockaddr_storage get_sockaddr(uv_loop_t *loop, const nplex::addr_t
 
             // Request address info made synchronously
             std::string port = std::to_string(addr.port());
-            if ((rc = uv_getaddrinfo(loop, &req, nullptr, addr.host().c_str(), port.c_str(), &hints)) != 0) {
+            if ((rc = uv_getaddrinfo(loop, &req, nullptr, host.c_str(), port.c_str(), &hints)) != 0) {
                 if (req.addrinfo) uv_freeaddrinfo(req.addrinfo);
                 throw nplex_exception(uv_strerror(rc));
             }
@@ -96,7 +97,7 @@ static void cb_close_handle(uv_handle_t *handle, void *arg)
     if (uv_is_closing(handle))
         return;
 
-    switch(handle->type)
+    switch (handle->type)
     {
         case UV_SIGNAL:
             LOG_TRACE("Closing UV_SIGNAL");

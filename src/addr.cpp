@@ -32,7 +32,7 @@ namespace {
     }
 }
 
-nplex::addr_t::addr_t(std::string_view str)
+void nplex::addr_t::parse_address(std::string_view str)
 {
     auto pos = str.find_last_of(':');
 
@@ -54,22 +54,23 @@ nplex::addr_t::addr_t(std::string_view str)
         throw std::invalid_argument(fmt::format("'{}' is an invalid address (invalid port)", str));
 
     m_port = static_cast<std::uint16_t>(num);
-    m_host = str.substr(0, pos);
 
-    if (m_host.starts_with('[') && m_host.ends_with(']'))
+    auto host = std::string_view(str).substr(0, pos);
+
+    if (host.starts_with('[') && host.ends_with(']'))
     {
-        m_host = m_host.substr(1, m_host.size() - 2);
+        host = host.substr(1, host.size() - 2);
 
-        if (!std::regex_match(m_host, ipv6_regex()))
+        if (!std::regex_match(host.begin(), host.end(), ipv6_regex()))
             throw std::invalid_argument(fmt::format("'{}' is an invalid IP6 address", str));
 
         m_family = AF_INET6;
     }
-    else if (std::regex_match(m_host, ipv4_regex()))
+    else if (std::regex_match(host.begin(), host.end(), ipv4_regex()))
     {
         m_family = AF_INET;
     }
-    else if (std::regex_match(m_host, hostname_regex()))
+    else if (std::regex_match(host.begin(), host.end(), hostname_regex()))
     {
         m_family = AF_UNSPEC;
     }
@@ -77,12 +78,26 @@ nplex::addr_t::addr_t(std::string_view str)
     {
         throw std::invalid_argument(fmt::format("'{}' is an invalid address (invalid host)", str));
     }
+
+    if (host.size() > UINT8_MAX)
+        throw std::invalid_argument(fmt::format("'{}' is an invalid address (host too long)", str));
+
+    m_str = str;
+    m_host_offset = static_cast<std::uint8_t>(host.data() - str.data());
+    m_host_length = static_cast<std::uint8_t>(host.size());
 }
 
-std::string nplex::addr_t::str() const
+nplex::addr_t nplex::addr_t::create(std::string_view host, std::uint16_t port)
 {
-    if (family() == AF_INET6)
-        return '[' + m_host + "]:" + std::to_string(m_port);
+    std::string str;
+
+    if (host.starts_with('[') && host.ends_with(']'))
+        throw std::invalid_argument(fmt::format("unexpected brackets in host"));
+
+    if (host.find_first_of(':') != std::string_view::npos)
+        str = fmt::format("[{}]:{}", host, port);
     else
-        return m_host + ':' + std::to_string(m_port);
+        str = fmt::format("{}:{}", host, port);
+
+    return addr_t(std::move(str));
 }

@@ -534,7 +534,7 @@ bool nplex::connection_s::process_proxy_header()
         m_stats.recv_bytes += len;
         return true;
     }
-    catch (const std::runtime_error &e)
+    catch (const std::exception &e)
     {
         LOG_WARN("Proxy header error from {}: {}", m_addr.str(), e.what());
         disconnect(ERR_PROXY_HEADER);

@@ -147,7 +147,7 @@ static args_t parse_args(int argc, char *argv[])
                 try {
                     args.log_level = parse_log_level(optarg);
                 }
-                catch (const std::invalid_argument &) {
+                catch (const std::exception &) {
                     fprintf(stderr, "Error: Invalid log level (%s).\n", optarg);
                     std::exit(EXIT_FAILURE);
                 }
