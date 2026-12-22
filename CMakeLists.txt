@@ -355,8 +355,6 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/src/journal_catalog.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/journal_updates_persister.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/journal_updates_persister.hpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/json.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/json.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/logger.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/logger.hpp
     ${CMAKE_CURRENT_LIST_DIR}/src/params.hpp
@@ -399,8 +397,8 @@ add_executable(
 )
 
 add_executable(
-    nplex_dump
-    ${CMAKE_CURRENT_LIST_DIR}/src/nplex_dump.cpp
+    nplex_export
+    ${CMAKE_CURRENT_LIST_DIR}/src/nplex_export.cpp
 )
 
 target_compile_definitions(
@@ -473,7 +471,7 @@ target_link_libraries(
 )
 
 target_link_libraries(
-    nplex_dump
+    nplex_export
     PRIVATE
     nplex_lib
 )

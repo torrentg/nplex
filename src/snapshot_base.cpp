@@ -14,8 +14,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string MAGIC_BYTES = "NPLEXSNP";
-
 struct snapshot_file_header_t
 {
     std::uint8_t magic[8] = {0};
@@ -27,7 +25,7 @@ struct snapshot_file_header_t
 
 bool is_valid_header(const snapshot_file_header_t &header)
 {
-    if (std::memcmp(header.magic, MAGIC_BYTES.data(), sizeof(header.magic)) != 0)
+    if (std::memcmp(header.magic, SNAPSHOT_FILE_MAGIC_BYTES, sizeof(header.magic)) != 0)
         return false;
 
     if (header.schema2_hash != SCHEMA2_HASH)
@@ -133,7 +131,7 @@ void nplex::write_snapshot_file(rev_t rev, millis_t timestamp, const fs::path &p
         .timestamp = ts
     };
 
-    memcpy(&header.magic, MAGIC_BYTES.data(), sizeof(header.magic));
+    memcpy(&header.magic, SNAPSHOT_FILE_MAGIC_BYTES, sizeof(header.magic));
 
     ofs.write(reinterpret_cast<const char *>(&header), sizeof(header));
     ofs.write(data.data(), static_cast<std::streamsize>(data.size()));

@@ -1,10 +1,9 @@
 # TODO
 
 * Add metrics (SNMP+AgentX, prometheus-cpp)
-* Add admin API (nplexadm via uv_pipe_t, stats, conf, purge, rollback, rotate)
 * Consider to compress snapshots (see https://github.com/mateidavid/zstr)
 * Data replication (see https://github.com/eBay/NuRaft)
-* Considere to create nplex_restore (json -> binary)
+* Considere to create nplex_import (json -> binary)
 * Create architecture.md
   - Main requirements (ex: performance, no-boost, etc)
   - libuv
@@ -22,18 +21,6 @@
   - Hash in journal files (crc32)
   - Hash in snapshot files (crc32)
   - Hash in network messages (crc32)
-* Modify user
-  - Add is_admin attribute
-* Add Unix Domain Sockets (AF_UNIX) connection
-  - Only for administration tasks
-  - Add admin messages (schema4)
-  - Support journal rotation
-  - Support snapshot creation
-  - Support catalogs refresh
-  - Support log level changes
-  - Support log file rotation
-  - Disconnect sessions
-  - Terminate server
 * Add hash to update_t, considering previous update hash
   - To ensure integrity and detect tampering of updates
   - Allow multiple algos (e.g., NONE, SHA-256, SHA-512, BLAKE3, etc)
@@ -48,7 +35,6 @@
     * At main store load and update (no filtered stores)
     * At journal catalog creation
     * At snapshot catalog creation
-* create connection_test
 * Add all configurable parameters as 'hidden' parameters
   - Similar to input-queue-max-bytes
   - See static constexpr definitions in session.cpp

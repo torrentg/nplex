@@ -25,8 +25,8 @@ Please follow these rules:
 
 - `journal.dat` - Active journal (data).
   This file is locked while the database is running.
-  Use `nplex_dump` to inspect the contents.
   Use `jtools` to manage this file (check, repair, split, etc.)
+  Use `nplex_export` to convert the data into a portable, version-independent format.
 
 - `journal.idx` - Active journal (index).
   This file is locked while the database is running.
@@ -36,8 +36,8 @@ Please follow these rules:
   Usually `XXX` is the max revision in the archive.
   These files are open in read-only mode and closed after use.
   You can move or delete these files as needed.
-  Use `nplex_dump` to inspect the contents.
-  Use `jtools` to manage these files.
+  Use `jtools` to manage these files  (check, repair, split, etc.)
+  Use `nplex_export` to convert the data into a portable, version-independent format.
 
 - `journal-XXX.idx` - Archived journal.
   Index file of `journal-XXX.dat`.
@@ -48,7 +48,7 @@ Please follow these rules:
   These files are open in read-only mode and closed after use.
   Deleting a snapshot can reduce the available data range.
   Deleting a snapshot can increase the snapshot delivery time.
-  Use `nplex_dump` to inspect the contents.
+  Use `nplex_export` to convert the data into a portable, version-independent format.
 
 - `README.md` - This file.
 

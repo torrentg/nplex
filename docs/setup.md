@@ -25,7 +25,7 @@ This produces two binaries in the `build/` directory:
 | Binary       | Description |
 |--------------|-------------|
 | `nplex`      | The database server |
-| `nplex_dump` | Dumps file contents as JSON |
+| `nplex_export` | Export file contents as JSON |
 
 ## Running nplex
 
@@ -102,14 +102,12 @@ and compile some examples.
 
 ### Support Tools
 
-Use `nplex_dump` to export a journal or snapshot file as JSON.
+Use `nplex_export` to export a journal or snapshot file as JSON.
 
 ```bash
-# Getting help
-./nplex_dump -h
-
-# Dumps snapshot
-./nplex_dump /path/to/datadir/snapshot-1234.dat
+./nplex_export -h
+./nplex_export /path/to/datadir/snapshot-1234.dat | gzip > snapshot-1234.json.gz
+./nplex_export /path/to/datadir/journal-2048.dat
 ```
 
 ## Advanced Build Options

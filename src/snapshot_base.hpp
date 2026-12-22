@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <tuple>
 
+#define SNAPSHOT_FILE_MAGIC_BYTES "NPLEXSNP"
+
 namespace nplex {
 
 struct snapshot_file_t
