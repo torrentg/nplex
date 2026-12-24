@@ -62,9 +62,8 @@ snapshot_file_header_t read_snapshot_file_header(const fs::path &path)
 // snapshot_file_t methods
 // ==========================================================
 
-nplex::snapshot_file_t::snapshot_file_t(const std::filesystem::path &filepath)
+nplex::snapshot_file_t::snapshot_file_t(const std::filesystem::path &filepath) : file_path(filepath)
 {
-    file_name = filepath.filename().string();
     file_size = fs::file_size(filepath);
     last_write = fs::last_write_time(filepath);
     auto header = ::read_snapshot_file_header(filepath);
@@ -76,7 +75,7 @@ nplex::snapshot_file_t::snapshot_file_t(const std::filesystem::path &filepath)
 // nplex journal functions
 // ==========================================================
 
-std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_file(const fs::path &path)
+std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_from_file(const fs::path &path)
 {
     std::streampos file_size = 0;
     snapshot_file_header_t header{};
@@ -115,7 +114,29 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_file
     return {header.rev, millis_t{header.timestamp}, snapshot};
 }
 
-void nplex::write_snapshot_file(rev_t rev, millis_t timestamp, const fs::path &path, std::string_view data)
+std::tuple<nplex::rev_t, nplex::millis_t, std::string_view> nplex::read_snapshot_from_string(const std::string &input)
+{
+    snapshot_file_header_t header{};
+    std::istringstream iss(input, std::ios::binary);
+
+    iss.read(reinterpret_cast<char *>(&header), sizeof(header));
+    if (!iss)
+        throw nplex::nplex_exception("invalid snapshot string");
+
+    if (!is_valid_header(header))
+        throw nplex::nplex_exception("invalid snapshot header");
+
+    auto snapshot_size = input.size() - sizeof(header);
+    std::string_view snapshot(input.data() + sizeof(header), snapshot_size);
+
+    auto checksum = nplex::crc32(snapshot.data(), snapshot.size());
+    if (checksum != header.checksum)
+        throw nplex::nplex_exception("checksum mismatch");
+
+    return {header.rev, millis_t{header.timestamp}, snapshot};
+}
+
+void nplex::write_snapshot_to_file(rev_t rev, millis_t timestamp, std::string_view data, const fs::path &path)
 {
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs)

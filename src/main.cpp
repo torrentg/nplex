@@ -55,8 +55,8 @@ static void help()
         "  SIGPIPE                Ignored.\n"
         "\n"
         "Exit status:\n"
-        "  0                      Finished without errors.\n"
-        "  1                      Finished with errors.\n"
+        "  0  Success.\n"
+        "  1  Error.\n"
         "\n"
         "Nplex home page: <" PROJECT_URL ">.\n");
 }

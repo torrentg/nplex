@@ -1012,7 +1012,7 @@ static uint8_t *pp1_create_hdr(const pp_info_t *pp_info, uint16_t *pp1_hdr_len, 
         *error = -ERR_PP1_TRANSPORT_FAMILY;
         return NULL;
     }
-    
+
     /* Create the PROXY protocol header */
     pp1_hdr = malloc(*pp1_hdr_len);
     if (!pp1_hdr)

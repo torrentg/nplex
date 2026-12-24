@@ -4,6 +4,10 @@
 #include "logger.hpp"
 #include "utils.hpp"
 
+#define SNAPSHOT_FILENAME_PREFIX     "snapshot-"
+#define SNAPSHOT_FILENAME_EXTENSION  ".dat"
+#define SNAPSHOT_FILENAME_PATTERN    SNAPSHOT_FILENAME_PREFIX R"(.*\)" SNAPSHOT_FILENAME_EXTENSION
+
 namespace fs = std::filesystem;
 
 // ==========================================================
@@ -12,8 +16,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string FILENAME_PREFIX = "snapshot-";
-constexpr std::string FILENAME_EXTENSION = ".dat";
 constexpr nplex::millis_t MIN_CATALOG_UPDATE_INTERVAL = std::chrono::minutes(5);
 
 } // unnamed namespace
@@ -78,6 +80,8 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapsho
 
 std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapshot_persister_t::read_snapshot_from_catalog(rev_t rev)
 {
+    std::lock_guard lock(m_catalog_mutex);
+
     while (!m_catalog.empty())
     {
         auto it = m_catalog.upper_bound(rev);
@@ -88,10 +92,10 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapsho
         it = std::prev(it);
 
         try {
-            return read_snapshot_file(m_path / it->second.file_name);
+            return read_snapshot_from_file(it->second.file_path);
         }
         catch (const std::exception &e) {
-            LOG_WARN("Failed to read file {}: {}", it->second.file_name, e.what());
+            LOG_WARN("Failed to read file {}: {}", it->second.file_path.filename().string(), e.what());
             m_catalog.erase(it);
         }
     }
@@ -107,10 +111,10 @@ void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t 
     }
 
     std::string resolved_pattern = resolve_pattern(m_pattern, rev);
-    std::string filename = FILENAME_PREFIX + resolved_pattern + FILENAME_EXTENSION;
+    std::string filename = SNAPSHOT_FILENAME_PREFIX + resolved_pattern + SNAPSHOT_FILENAME_EXTENSION;
 
     try {
-        write_snapshot_file(rev, timestamp, m_path / filename, data);
+        write_snapshot_to_file(rev, timestamp, data, m_path / filename);
     }
     catch (...) {
         LOG_ERROR("Failed to write file {}", filename);
@@ -120,6 +124,8 @@ void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t 
 
 bool nplex::filesystem_snapshot_persister_t::update_catalog(bool force)
 {
+    static const std::regex snapshot_filename_regex(SNAPSHOT_FILENAME_PATTERN);
+
     std::lock_guard lock(m_catalog_mutex);
     auto now = nplex::now();
 
@@ -129,11 +135,9 @@ bool nplex::filesystem_snapshot_persister_t::update_catalog(bool force)
 
     snapshot_catalog_builder_t builder;
 
-    builder.with_path(m_path)
-           .with_files_prefix(FILENAME_PREFIX)
-           .with_files_extension(FILENAME_EXTENSION);
+    m_catalog = builder.with_path(m_path, snapshot_filename_regex)
+                       .build(m_catalog);
 
-    m_catalog = builder.build(m_catalog);
     m_last_catalog_update = now;
 
     [[maybe_unused]] rev_t min_rev = (m_catalog.empty() ? 0 : m_catalog.begin()->first);

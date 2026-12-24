@@ -6,7 +6,8 @@
 #include <cstdint>
 
 /**
- * @file Proxy protocol utilities for nplex.
+ * @file
+ * @brief Proxy protocol utilities for nplex.
  */
 
 namespace nplex {

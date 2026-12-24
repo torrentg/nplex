@@ -248,12 +248,7 @@ const nplex::msgs::Message * nplex::parse_network_frame(const char *ptr, std::si
     if (checksum != crc32(ptr, len))
         return nullptr;
 
-    auto verifier = fb::Verifier(reinterpret_cast<const std::uint8_t *>(ptr), len);
-
-    if (!verifier.VerifyBuffer<msgs::Message>(nullptr))
-        return nullptr;
-
-    return fb::GetRoot<msgs::Message>(ptr);
+    return cast_to<msgs::Message>(ptr, len);
 }
 
 // ==========================================================

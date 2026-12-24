@@ -4,6 +4,7 @@
 #include "snapshot_base.hpp"
 #include <filesystem>
 #include <vector>
+#include <regex>
 #include <map>
 
 namespace nplex {
@@ -26,9 +27,7 @@ class snapshot_catalog_builder_t
   public:
 
     // Fluent api methods
-    snapshot_catalog_builder_t& with_path(const std::filesystem::path &path);
-    snapshot_catalog_builder_t& with_files_prefix(const std::string &prefix);
-    snapshot_catalog_builder_t& with_files_extension(const std::string &ext);
+    snapshot_catalog_builder_t& with_path(const std::filesystem::path &dir_path, const std::regex &filename_pattern);
     snapshot_catalog_builder_t& with_range(rev_t first_rev, rev_t last_rev);
     snapshot_catalog_builder_t& with_range(std::pair<rev_t, rev_t> range);
 
@@ -46,10 +45,9 @@ class snapshot_catalog_builder_t
 
   protected:
 
-    std::filesystem::path m_path = ".";
-    std::string m_files_prefix = "snapshot-";
-    std::string m_files_extension = ".dat";
+    std::filesystem::path m_path;
     std::pair<rev_t, rev_t> m_range = {0, 0};
+    std::regex m_filename_pattern;
 };
 
 } // namespace nplex

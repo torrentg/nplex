@@ -4,6 +4,7 @@
 #include "journal_base.hpp"
 #include <filesystem>
 #include <vector>
+#include <regex>
 #include <map>
 
 namespace nplex {
@@ -71,9 +72,8 @@ class journal_catalog_builder_t
     using files_map_t = std::multimap<rev_t, file_ptr>;
 
     // Fluent api methods
-    journal_catalog_builder_t& with_path(const std::filesystem::path &path);
-    journal_catalog_builder_t& with_files_prefix(const std::string &prefix);
-    journal_catalog_builder_t& with_files_extension(const std::string &ext);
+    journal_catalog_builder_t& with_path(const std::filesystem::path &dir_path, const std::regex &filename_pattern, const journal_catalog_t &prev_catalog = {});
+    journal_catalog_builder_t& with_files(const std::vector<std::filesystem::path> &files);
     journal_catalog_builder_t& with_range(rev_t first_rev, rev_t last_rev);
     journal_catalog_builder_t& with_range(std::pair<rev_t, rev_t> range);
     journal_catalog_builder_t& with_overlap(bool overlap = true);
@@ -83,12 +83,15 @@ class journal_catalog_builder_t
      * 
      * If range not set or equals {0, 0} then returns the catalog having the top update found.
      * 
-     * @param[in] prev_catalog The previous catalog to consider for incremental updates.
-     * 
      * @return The newly built journal catalog.
      * @exception nplex_exception If the catalog cannot be built.
      */
-    journal_catalog_t build(const journal_catalog_t &prev_catalog = {});
+    journal_catalog_t build();
+
+    /**
+     * Reset the builder to its initial state.
+     */
+    void reset();
 
     /**
      * Get the list of files considered during the catalog building process.
@@ -99,9 +102,6 @@ class journal_catalog_builder_t
 
   protected:
 
-    std::filesystem::path m_path = ".";
-    std::string m_files_prefix = "journal-";
-    std::string m_files_extension = ".dat";
     std::pair<rev_t, rev_t> m_range = {0, 0};
     bool m_overlap_allowed = false;
     files_map_t m_files;
@@ -111,7 +111,6 @@ class journal_catalog_builder_t
     void mark_empties();
     void mark_duplicates();
     void mark_orphans_and_unuseds(rev_t rev);
-    void populate_files(const journal_catalog_t &prev_catalog);
     journal_catalog_t create_catalog();
 };
 

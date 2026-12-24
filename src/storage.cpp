@@ -1,6 +1,7 @@
 #include "storage.hpp"
 #include "exception.hpp"
 #include "logger.hpp"
+#include "utils.hpp"
 #include <cassert>
 
 // ==========================================================
@@ -65,16 +66,8 @@ nplex::rev_t nplex::storage_t::max_rev()
 void nplex::storage_t::read_updates(rev_t from_rev, const std::function<bool(const msgs::Update *)> &callback)
 {
     auto on_raw_entry = [&callback](const updates_persister_t::update_entry_t &raw_entry) -> bool {
-        auto verifier = fb::Verifier(
-            reinterpret_cast<const std::uint8_t *>(raw_entry.data),
-            raw_entry.data_len);
-
-        if (!verifier.VerifyBuffer<msgs::Update>(nullptr))
-            throw nplex_exception("invalid update payload");
-
-        auto update = fb::GetRoot<msgs::Update>(raw_entry.data);
-
-        return callback(update);
+        auto upd = cast_to<msgs::Update>(raw_entry.data, raw_entry.data_len);
+        return callback(upd);
     };
 
     m_updates_persister->read_updates(from_rev, on_raw_entry);
@@ -91,12 +84,7 @@ void nplex::storage_t::read_snapshot(rev_t rev, const std::function<void(const m
     }
 
     LOG_TRACE("Loading snapshot at rev={}", srev);
-    auto snapshot = fb::GetRoot<msgs::Snapshot>(sdata.c_str());
-
-    auto verifier = fb::Verifier(reinterpret_cast<const std::uint8_t *>(sdata.c_str()), sdata.size());
-    if (!verifier.VerifyBuffer<msgs::Snapshot>(nullptr))
-        throw nplex_exception("invalid snapshot");
-
+    auto snapshot = nplex::cast_to<msgs::Snapshot>(sdata);
     assert(snapshot->rev() == srev);
 
     callback(snapshot);

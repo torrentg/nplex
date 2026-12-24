@@ -436,13 +436,7 @@ set_source_files_properties(
 )
 
 set_source_files_properties(
-    ${CMAKE_CURRENT_LIST_DIR}/src/json.cpp
-    PROPERTIES 
-    COMPILE_OPTIONS "-Wno-sign-conversion"
-)
-
-set_source_files_properties(
-    ${CMAKE_CURRENT_LIST_DIR}/src/serializationcpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/serialization.cpp
     PROPERTIES 
     COMPILE_OPTIONS "-Wno-conversion"
 )

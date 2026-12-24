@@ -4,6 +4,11 @@
 #include <functional>
 #include <filesystem>
 
+/**
+ * @file
+ * @brief Base definitions and functions for handling Nplex journal files.
+ */
+
 // Forward declarations
 struct ldb_entry_t;
 namespace ldb {
@@ -16,7 +21,7 @@ using journal_ptr = std::shared_ptr<ldb::journal_t>;
 
 struct journal_file_t
 {
-    std::string file_name;                          // Name of the journal file.
+    std::filesystem::path file_path;                // Path of the journal file.
     std::size_t file_size = 0;                      // Size of the journal file in bytes (used to detect file changes).
     std::filesystem::file_time_type last_write;     // Last write time of the journal file (used to detect file changes).
     millis_t last_read = millis_t{0};               // Last read time of the journal file (used to release journal_ptr).
@@ -89,5 +94,29 @@ struct read_journal_result_t
  * @exception std::exception If reading from the journal fails.
  */
 read_journal_result_t read_journal(const journal_ptr &journal, rev_t from_rev, const read_journal_callback_f &on_entry, read_journal_buffers_t &buffers);
+
+/**
+ * Parses the header of a journal file.
+ * 
+ * @param[in] ptr Pointer to the journal header data.
+ * @param[in] len Length of the journal header data.
+ * 
+ * @return The size in bytes of the parsed header.
+ * @exception std::exception If parsing fails.
+ */
+std::size_t parse_journal_header(const char *ptr, size_t len);
+
+/**
+ * Parses a journal record.
+ * 
+ * @param[in] ptr Pointer to the journal record data.
+ * @param[in] len Length of the journal record data.
+ * 
+ * @return A pair containing the parsed update and the size in bytes of the parsed record.
+ *         The first element of the pair is the parsed content (empty if end of journal).
+ *         The second element is the size in bytes of the parsed record (0 if end of journal).
+ * @exception std::exception If parsing fails.
+ */
+std::pair<std::string_view, std::size_t> parse_journal_record(const char *ptr, size_t len);
 
 } // namespace nplex

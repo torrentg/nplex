@@ -267,7 +267,7 @@ void nplex::context_t::close()
 
     if (m_maintenance_timer)
         uv_close(reinterpret_cast<uv_handle_t *>(m_maintenance_timer.get()), nullptr);
-    
+
     if (m_cron_timer)
         uv_close(reinterpret_cast<uv_handle_t *>(m_cron_timer.get()), nullptr);
 }
@@ -564,12 +564,12 @@ void nplex::context_t::schedule_next_cron()
 
     m_scheduled_tasks = 0;
 
-    if (next_snapshot_ms && next_snapshot_ms <= next_journal_ms) {
+    if (next_snapshot_ms && (!next_journal_ms || next_snapshot_ms <= next_journal_ms)) {
         next_cron_ms = next_snapshot_ms;
         m_scheduled_tasks |= SNAPSHOT_CRON_TASK;
     }
 
-    if (next_journal_ms && next_journal_ms <= next_snapshot_ms) {
+    if (next_journal_ms && (!next_snapshot_ms || next_journal_ms <= next_snapshot_ms)) {
         next_cron_ms = next_journal_ms;
         m_scheduled_tasks |= JOURNAL_CRON_TASK;
     }
@@ -585,6 +585,6 @@ void nplex::context_t::do_cron_tasks()
 
     if (m_scheduled_tasks & JOURNAL_CRON_TASK)
         m_updates_persister->rotate();
-    
+
     schedule_next_cron();
 }

@@ -210,7 +210,7 @@ static std::string parse_multi_string(std::string_view str, char delimiter = ','
     {
         auto entry = in.substr(start, end - start);
         auto trimmed_entry = trim(entry);
-        
+
         if (trimmed_entry.empty())
             throw nplex::nplex_exception("empty entry in multi-string ({})", str);
 

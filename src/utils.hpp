@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.hpp"
+#include <flatbuffers/flatbuffers.h>
 
 namespace nplex {
 
@@ -29,6 +30,32 @@ struct shared_ptr_compare
         return lhs < rhs.get();
     }
 };
+
+/**
+ * Casts a string_view containing FlatBuffers data to a pointer of type T.
+ * Verifies the buffer before casting.
+ * 
+ * @tparam T Type of the FlatBuffers root object.
+ * @param[in] data String view containing the FlatBuffers data.
+ * 
+ * @return Pointer to the root object of type T.
+ * @exception std::runtime_error If the buffer is invalid.
+ */
+template<typename T>
+static const T * cast_to(std::string_view data)
+{
+    auto verifier = fb::Verifier(reinterpret_cast<const std::uint8_t *>(data.data()), data.size());
+
+    if (!verifier.VerifyBuffer<T>(nullptr))
+        throw std::runtime_error("invalid data");
+
+    return fb::GetRoot<T>(data.data());
+}
+
+template<typename T>
+static const T * cast_to(const void *data, std::size_t size) {
+    return cast_to<T>(std::string_view{reinterpret_cast<const char *>(data), size});
+}
 
 /**
  * Timer utility class to measure elapsed time.

@@ -10,6 +10,10 @@
 #include <vector>
 #include <set>
 
+#define JOURNAL_CURRENT_NAME     "journal"
+#define JOURNAL_SEGMENT_PREFIX   "journal-"
+#define JOURNAL_SEGMENT_PATTERN  JOURNAL_SEGMENT_PREFIX R"(.*\)" LDB_EXT_DAT
+
 namespace fs = std::filesystem;
 
 // ==========================================================
@@ -18,8 +22,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string JOURNAL_CURRENT_NAME = "journal";
-constexpr std::string JOURNAL_SEGMENT_PREFIX = "journal-";
 constexpr std::size_t READ_BATCH_ENTRIES = 10000;
 constexpr std::size_t READ_BATCH_BYTES = 20 * 1024 * 1024;
 constexpr nplex::millis_t MAX_READ_IDLE_TIME = std::chrono::seconds(30);
@@ -251,13 +253,15 @@ void nplex::journal_updates_persister_t::maintenance()
         if (item.second.journal && now > item.second.last_read + MAX_READ_IDLE_TIME) {
             item.second.last_read = millis_t::zero();
             item.second.journal = nullptr;
-            LOG_TRACE("Released idle journal: name={}", item.second.file_name);
+            LOG_TRACE("Released idle journal: name={}", item.second.file_path.filename().string());
         }
     }
 }
 
 bool nplex::journal_updates_persister_t::update_catalog(bool force)
 {
+    static const std::regex segment_filename_regex(JOURNAL_SEGMENT_PATTERN);
+
     std::lock_guard lock(m_catalog_mutex);
     auto now = nplex::now();
 
@@ -267,13 +271,11 @@ bool nplex::journal_updates_persister_t::update_catalog(bool force)
 
     journal_catalog_builder_t builder;
 
-    builder.with_path(m_path)
-           .with_files_prefix(JOURNAL_SEGMENT_PREFIX)
-           .with_files_extension(LDB_EXT_DAT)
-           .with_overlap()
-           .with_range(m_journal->range());
+    m_catalog = builder.with_path(m_path, segment_filename_regex, m_catalog)
+                       .with_range(m_journal->range())
+                       .with_overlap()
+                       .build();
 
-    m_catalog = builder.build(m_catalog);
     m_last_catalog_update = now;
 
     [[maybe_unused]] rev_t min_rev = (m_catalog.empty() ? 0 : m_catalog.begin()->second.min_rev);
@@ -325,11 +327,11 @@ nplex::journal_ptr nplex::journal_updates_persister_t::get_journal_from_catalog(
     {
         try
         {
-            segment.journal = open_journal_file(m_path / segment.file_name, LDB_READONLY | LDB_RECOVER | LDB_CHECK);
+            segment.journal = open_journal_file(segment.file_path, LDB_READONLY | LDB_RECOVER | LDB_CHECK);
         }
         catch (const std::exception &e)
         {
-            LOG_WARN("Failed to open journal file {}: {}", segment.file_name, e.what());
+            LOG_WARN("Failed to open journal file {}: {}", segment.file_path.filename().string(), e.what());
             return nullptr;
         }
     }
@@ -337,7 +339,7 @@ nplex::journal_ptr nplex::journal_updates_persister_t::get_journal_from_catalog(
     segment.last_read = now();
 
     LOG_TRACE("get_journal(r{}): name={}, range=[{}-{}]", 
-        rev, segment.file_name, segment.min_rev, segment.max_rev);
+        rev, segment.file_path.filename().string(), segment.min_rev, segment.max_rev);
 
     return segment.journal;
 }
@@ -372,15 +374,15 @@ bool nplex::journal_updates_persister_t::rotate()
     }
 
     std::string resolved_pattern = resolve_pattern(m_pattern, journal_range);
-    std::string segment_name = std::string{JOURNAL_SEGMENT_PREFIX} + resolved_pattern;
-    auto segment_path_dat = m_path / (segment_name + std::string{LDB_EXT_DAT});
+    std::string segment_name = JOURNAL_SEGMENT_PREFIX + resolved_pattern;
+    auto segment_path_dat = m_path / (segment_name + LDB_EXT_DAT);
 
     if (fs::exists(segment_path_dat)) {
-        segment_name = get_alternative_segment_name(m_path.string(), segment_name, std::string{LDB_EXT_DAT});
-        segment_path_dat = m_path / (segment_name + std::string{LDB_EXT_DAT});
+        segment_name = get_alternative_segment_name(m_path.string(), segment_name, LDB_EXT_DAT);
+        segment_path_dat = m_path / (segment_name + LDB_EXT_DAT);
     }
 
-    auto segment_path_idx = m_path / (segment_name + std::string{LDB_EXT_IDX});
+    auto segment_path_idx = m_path / (segment_name + LDB_EXT_IDX);
 
     // Grants that destination journal files does not exist
     if (!remove_file_if_exists(segment_path_dat))
@@ -391,7 +393,7 @@ bool nplex::journal_updates_persister_t::rotate()
     // Close the current journal
     assert(m_journal);
     m_journal = nullptr;
-    LOG_TRACE("Closed current journal: name={}", JOURNAL_CURRENT_NAME + std::string{LDB_EXT_DAT});
+    LOG_TRACE("Closed current journal: name={}{}", JOURNAL_CURRENT_NAME, LDB_EXT_DAT);
 
     // Rename the current journal file
     auto rc = ldb::rename(m_path, JOURNAL_CURRENT_NAME, segment_name);

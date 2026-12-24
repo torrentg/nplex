@@ -51,6 +51,10 @@ TEST_CASE("to_iso8601")
     // 1970-01-01T23:59:59.999Z -> 86399999 ms
     CHECK(to_iso8601(ms{86399999}) == "1970-01-01T23:59:59.999Z");
     CHECK(to_iso8601(ms{86400000}) == "1970-01-02T00:00:00.000Z");
+
+    // Negative timestamps before the Unix epoch
+    CHECK(to_iso8601(ms{-1}) == "1969-12-31T23:59:59.999Z");
+    CHECK(to_iso8601(ms{-1000}) == "1969-12-31T23:59:59.000Z");
 }
 
 TEST_CASE("crc32")

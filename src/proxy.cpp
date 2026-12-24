@@ -56,7 +56,7 @@ nplex::addr_t nplex::parse_proxy_header(std::string_view str)
 {
     pp_info_t pp_info_out;
     int32_t rc = 0;
-    
+
     rc = ::pp_parse_hdr(reinterpret_cast<const std::uint8_t *>(str.data()), str.size(), &pp_info_out);
 
     if (!rc) {

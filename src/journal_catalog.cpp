@@ -17,7 +17,7 @@ struct file_cmp
     bool operator()(const nplex::journal_catalog_builder_t::file_ptr &lhs, const nplex::journal_catalog_builder_t::file_ptr &rhs) const {
         if (lhs->min_rev == rhs->min_rev)
             if (lhs->max_rev == rhs->max_rev)
-                return (lhs->file_name < rhs->file_name);
+                return (lhs->file_path < rhs->file_path);
             else
                 return (lhs->max_rev < rhs->max_rev);
         else
@@ -74,7 +74,7 @@ nplex::journal_catalog_builder_t::file_ptr create_file(const fs::path &filepath)
     {
         LOG_WARN("Failed to open {}: {}", filepath.filename().string(), e.what());
         auto file = std::make_shared<nplex::journal_catalog_builder_t::file_t>();
-        file->file_name = filepath.filename().string();
+        file->file_path = filepath;
         file->status = nplex::journal_catalog_builder_t::status_e::INVALID;
         return file;
     }
@@ -82,6 +82,9 @@ nplex::journal_catalog_builder_t::file_ptr create_file(const fs::path &filepath)
 
 bool is_file_unchanged(const fs::path &path, const nplex::journal_file_t &file)
 {
+    if (path != file.file_path)
+        return false;
+
     auto file_size = fs::file_size(path);
     auto last_write = fs::last_write_time(path);
 
@@ -94,29 +97,21 @@ bool is_file_unchanged(const fs::path &path, const nplex::journal_file_t &file)
 // journal_catalog_builder_t methods
 // ==========================================================
 
-nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_path(const fs::path &path) {
-    m_path = path;
-    return *this;
-}
-
-nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_files_prefix(const std::string &prefix) {
-    m_files_prefix = prefix;
-    return *this;
-}
-
-nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_files_extension(const std::string &ext) {
-    m_files_extension = ext;
-    return *this;
+void nplex::journal_catalog_builder_t::reset()
+{
+    m_range = {0, 0};
+    m_overlap_allowed = false;
+    m_files.clear();
 }
 
 nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_range(rev_t first_rev, rev_t last_rev) {
-    assert(first_rev <= last_rev);
+    if (first_rev > last_rev) throw nplex_exception("invalid range");
     m_range = {first_rev, last_rev};
     return *this;
 }
 
 nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_range(std::pair<rev_t, rev_t> range) {
-    assert(range.first <= range.second);
+    if (range.first > range.second) throw nplex_exception("invalid range");
     m_range = range;
     return *this;
 }
@@ -126,12 +121,68 @@ nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_overlap
     return *this;
 }
 
-nplex::journal_catalog_t nplex::journal_catalog_builder_t::build(const journal_catalog_t &prev_catalog)
+nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_path(const std::filesystem::path &dir_path, const std::regex &filename_pattern, const journal_catalog_t &prev_catalog)
 {
-    if (m_range.first > m_range.second)
-        throw nplex_exception("invalid range");
+    if (!fs::exists(dir_path) || !fs::is_directory(dir_path))
+        throw nplex_exception("invalid directory path");
 
-    populate_files(prev_catalog);
+    std::map<std::filesystem::path, const journal_file_t &> prev_files;
+
+    for (const auto &[rev, segment] : prev_catalog)
+        prev_files.emplace(segment.file_path, segment);
+
+    for (const auto &entry : fs::directory_iterator(dir_path))
+    {
+        if (!entry.is_regular_file())
+            continue;
+
+        std::string filename = entry.path().filename().string();
+
+        if (!std::regex_match(filename, filename_pattern))
+            continue;
+
+        // Check if the file was present in the previous catalog
+        auto it = prev_files.find(entry.path());
+
+        if (it != prev_files.end() && ::is_file_unchanged(entry.path(), it->second))
+        {
+            // Create a journal file entry from previous catalog
+            m_files.emplace(
+                it->second.max_rev, 
+                std::make_shared<file_t>(it->second)
+            );
+
+            continue;
+        }
+
+        // Create a new journal file entry
+        auto file = ::create_file(entry.path());
+        assert(file != nullptr);
+
+        // Insert into the multi-map (duplicated keys are supported)
+        m_files.emplace(
+            file->max_rev,
+            file
+        );
+    }
+
+    return *this;
+}
+
+nplex::journal_catalog_builder_t& nplex::journal_catalog_builder_t::with_files(const std::vector<std::filesystem::path> &files)
+{
+    for (const auto &file_path : files)
+    {
+        auto file = ::create_file(file_path);
+        assert(file != nullptr);
+        m_files.emplace(file->max_rev, file);
+    }
+
+    return *this;
+}
+
+nplex::journal_catalog_t nplex::journal_catalog_builder_t::build()
+{
     mark_empties();
     mark_duplicates();
     create_links();
@@ -146,7 +197,7 @@ nplex::journal_catalog_t nplex::journal_catalog_builder_t::build(const journal_c
     if (spdlog::should_log(spdlog::level::trace))
         for (const auto &[rev, segment] : catalog)
             LOG_TRACE("Journal catalog entry {}: {}, range=[{}-{}]", 
-                rev, segment.file_name, segment.min_rev, segment.max_rev);
+                rev, segment.file_path.filename().string(), segment.min_rev, segment.max_rev);
 
     return catalog;
 }
@@ -288,55 +339,6 @@ void nplex::journal_catalog_builder_t::mark_empties()
     }
 }
 
-void nplex::journal_catalog_builder_t::populate_files(const journal_catalog_t &prev_catalog)
-{
-    if (m_path.empty() || m_files_prefix.empty() || m_files_extension.empty())
-        throw nplex_exception("invalid configuration");
-
-    std::map<std::string, const journal_file_t &> prev_files;
-
-    for (const auto &[rev, segment] : prev_catalog)
-        prev_files.emplace(segment.file_name, segment);
-
-    // Scan the directory for new journal files
-    for (const auto &entry : fs::directory_iterator(m_path))
-    {
-        if (!entry.is_regular_file())
-            continue;
-
-        const std::string file_name = entry.path().filename().string();
-
-        if (!file_name.starts_with(m_files_prefix))
-            continue;
-
-        if (!file_name.ends_with(m_files_extension))
-            continue;
-
-        // Check if the file was present in the previous catalog
-        auto it = prev_files.find(file_name);
-
-        if (it != prev_files.end() && ::is_file_unchanged(entry.path(), it->second))
-        {
-            // Create a journal file entry from previous catalog
-            m_files.emplace(
-                it->second.max_rev, 
-                std::make_shared<file_t>(it->second)
-            );
-
-            continue;
-        }
-
-        // Create a new journal file entry
-        auto file = ::create_file(entry.path());
-        assert(file != nullptr);
-
-        m_files.emplace(
-            file->max_rev,
-            file
-        );
-    }
-}
-
 void nplex::journal_catalog_builder_t::mark_duplicates()
 {
     // Multiple files may share the same revision range (min_rev, max_rev).
@@ -358,7 +360,7 @@ void nplex::journal_catalog_builder_t::mark_duplicates()
                 if (representative == m_files.end())
                     representative = last;
                 // Prefer the lexicographically smaller representative name
-                else if (representative->second->file_name > last->second->file_name)
+                else if (representative->second->file_path > last->second->file_path)
                     representative = last;
             }
 

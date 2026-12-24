@@ -251,7 +251,7 @@ nplex::msgs::SubmitCode nplex::store_t::validate_commit(const user_ptr &user, co
     auto deletes = msg->deletes();
     auto depends = msg->depends();
     rev_t urev = msg->urev();
-    
+
     if (upserts)
     {
         for (auto keyval : *upserts)

@@ -88,10 +88,18 @@ std::string nplex::to_iso8601(millis_t ms_since_epoch)
 {
     auto total_secs = ms_since_epoch.count() / 1000;
     auto millis     = ms_since_epoch.count() % 1000;
-    std::time_t t   = static_cast<std::time_t>(total_secs);
+
+    if (millis < 0)
+    {
+        --total_secs;
+        millis += 1000;
+    }
+
+    std::time_t t = static_cast<std::time_t>(total_secs);
     std::tm tm_utc;
 
-    gmtime_r(&t, &tm_utc);
+    if (gmtime_r(&t, &tm_utc) == nullptr)
+        throw nplex_exception("{}", strerror(errno));
 
     return fmt::format("{:04d}-{:02d}-{:02d}T{:02d}:{:02d}:{:02d}.{:03d}Z",
         tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,

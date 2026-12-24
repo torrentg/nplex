@@ -12,6 +12,9 @@ namespace {
 
 bool is_file_unchanged(const fs::path &path, const nplex::snapshot_file_t &file)
 {
+    if (path != file.file_path)
+        return false;
+
     auto file_size = fs::file_size(path);
     auto last_write = fs::last_write_time(path);
 
@@ -32,29 +35,22 @@ bool contains(const std::pair<nplex::rev_t, nplex::rev_t> &range, nplex::rev_t r
 // snapshot_catalog_builder_t methods
 // ==========================================================
 
-nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_path(const std::filesystem::path &path){
-    m_path = path;
+nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_path(const std::filesystem::path &dir_path, const std::regex &filename_pattern) {
+    if (!fs::exists(dir_path) || !fs::is_directory(dir_path))
+        throw nplex_exception("invalid directory path");
+    m_filename_pattern = filename_pattern;
+    m_path = dir_path;
     return *this;
 }
 
-nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_files_prefix(const std::string &prefix){
-    m_files_prefix = prefix;
-    return *this;
-}
-
-nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_files_extension(const std::string &ext){
-    m_files_extension = ext;
-    return *this;
-}
-
-nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_range(rev_t first_rev, rev_t last_rev){
-    assert(first_rev <= last_rev);
+nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_range(rev_t first_rev, rev_t last_rev) {
+    if (first_rev > last_rev) throw nplex_exception("invalid revision range");
     m_range = {first_rev, last_rev};
     return *this;
 }
 
-nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_range(std::pair<rev_t, rev_t> range){
-    assert(range.first <= range.second);
+nplex::snapshot_catalog_builder_t & nplex::snapshot_catalog_builder_t::with_range(std::pair<rev_t, rev_t> range) {
+    if (range.first > range.second) throw nplex_exception("invalid revision range");
     m_range = range;
     return *this;
 }
@@ -63,13 +59,10 @@ nplex::snapshot_catalog_t nplex::snapshot_catalog_builder_t::build(const snapsho
 {
     snapshot_catalog_t catalog{};
 
-    if (m_path.empty() || m_files_prefix.empty() || m_files_extension.empty())
-        throw nplex_exception("invalid configuration");
-
-    std::map<std::string, const snapshot_file_t &> prev_files;
+    std::map<std::filesystem::path, const snapshot_file_t &> prev_files;
 
     for (const auto &[rev, segment] : prev_catalog)
-        prev_files.emplace(segment.file_name, segment);
+        prev_files.emplace(segment.file_path, segment);
 
     // Scan the directory for new snapshot files
     for (const auto &entry : fs::directory_iterator(m_path))
@@ -77,16 +70,13 @@ nplex::snapshot_catalog_t nplex::snapshot_catalog_builder_t::build(const snapsho
         if (!entry.is_regular_file())
             continue;
 
-        const std::string file_name = entry.path().filename().string();
+        const std::string filename = entry.path().filename().string();
 
-        if (!file_name.starts_with(m_files_prefix))
-            continue;
-
-        if (!file_name.ends_with(m_files_extension))
+        if (!std::regex_match(filename, m_filename_pattern))
             continue;
 
         // Check if the file was present in the previous catalog
-        auto it1 = prev_files.find(file_name);
+        auto it1 = prev_files.find(entry.path());
 
         if (it1 != prev_files.end() && ::is_file_unchanged(entry.path(), it1->second))
         {
@@ -112,7 +102,8 @@ nplex::snapshot_catalog_t nplex::snapshot_catalog_builder_t::build(const snapsho
             auto it2 = catalog.find(file.rev);
 
             if (it2 != catalog.end()) {
-                LOG_WARN("Found duplicated snapshot for revision {}: {} and {}", file.rev, it2->second.file_name, file_name);
+                LOG_WARN("Found duplicated snapshot for revision {}: {} and {}",
+                    file.rev, it2->second.file_path.filename().string(), filename);
                 continue;
             }
 
@@ -120,14 +111,14 @@ nplex::snapshot_catalog_t nplex::snapshot_catalog_builder_t::build(const snapsho
         }
         catch (const std::exception &e)
         {
-            LOG_WARN("unable to read {}: {}", file_name, e.what());
+            LOG_WARN("Unable to read {}: {}", filename, e.what());
             continue;
         }
     }
 
     if (spdlog::should_log(spdlog::level::trace))
         for (const auto &[rev, segment] : catalog)
-            LOG_TRACE("Snapshot catalog entry {}: {}", rev, segment.file_name);
+            LOG_TRACE("Snapshot catalog entry {}: {}", rev, segment.file_path.filename().string());
 
     return catalog;
 }
