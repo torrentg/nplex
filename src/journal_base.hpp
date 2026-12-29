@@ -44,7 +44,7 @@ struct journal_file_t
  * @param[in] flags Flags used for opening the journal file (see ldb_open() flags).
  * 
  * @return A shared pointer to the opened journal object.
- * @exception std::exception If the journal file cannot be opened.
+ * @exception nplex_exception If the journal file cannot be opened.
  */
 journal_ptr open_journal_file(const std::filesystem::path &path, const std::string &name, int flags);
 
@@ -55,7 +55,7 @@ journal_ptr open_journal_file(const std::filesystem::path &path, const std::stri
  * @param[in] flags Flags used for opening the journal file (see ldb_open() flags).
  * 
  * @return A shared pointer to the opened journal object.
- * @exception std::exception If the journal file cannot be opened.
+ * @exception nplex_exception If the journal file cannot be opened.
  */
 journal_ptr open_journal_file(const std::filesystem::path &filepath, int flags);
 
@@ -91,32 +91,54 @@ struct read_journal_result_t
  * @param[in] buffers Buffers used for reading entries.
  * 
  * @return A read_journal_result_t structure containing the result of the read operation.
- * @exception std::exception If reading from the journal fails.
+ * @exception nplex_exception If reading from the journal fails.
  */
 read_journal_result_t read_journal(const journal_ptr &journal, rev_t from_rev, const read_journal_callback_f &on_entry, read_journal_buffers_t &buffers);
 
 /**
- * Parses the header of a journal file.
+ * Reads and validates the journal header from the specified file.
  * 
- * @param[in] ptr Pointer to the journal header data.
- * @param[in] len Length of the journal header data.
+ * @param[in] fp File pointer to read from.
  * 
- * @return The size in bytes of the parsed header.
- * @exception std::exception If parsing fails.
+ * @exception nplex_exception If reading fails.
  */
-std::size_t parse_journal_header(const char *ptr, size_t len);
+void read_journal_header(FILE *fp);
 
 /**
- * Parses a journal record.
+ * Reads a journal record from the specified file.
  * 
- * @param[in] ptr Pointer to the journal record data.
- * @param[in] len Length of the journal record data.
+ * @see journal.c::ldb_read_entry_dat()
  * 
- * @return A pair containing the parsed update and the size in bytes of the parsed record.
- *         The first element of the pair is the parsed content (empty if end of journal).
- *         The second element is the size in bytes of the parsed record (0 if end of journal).
- * @exception std::exception If parsing fails.
+ * @param[in] fp File pointer to read from.
+ * @param[out] entry The journal entry read.
+ * @param[out] buf Buffer to store the entry data (aligned to uintptr_t, can be NULL).
+ * @param[in,out] len Length of the buffer.
+ * 
+ * @return True if a record was successfully read, false if end of journal.
+ * @exception nplex_exception If reading fails.
  */
-std::pair<std::string_view, std::size_t> parse_journal_record(const char *ptr, size_t len);
+bool read_journal_record(FILE *fp, ldb_entry_t &entry, char **buf, std::size_t *len);
+
+/**
+ * Writes the journal header to the specified file.
+ * 
+ * @param[in] fp File pointer to write to.
+ * @param[in] metadata Pointer to the metadata to write.
+ * @param[in] metadata_len Length of the metadata.
+ * 
+ * @exception nplex_exception If writing fails.
+ */
+
+void write_journal_header(FILE *fp);
+
+/**
+ * Writes a journal record to the specified file.
+ * 
+ * @param[in] fp File pointer to write to.
+ * @param[in] entry The journal entry to write.
+ * 
+ * @exception nplex_exception If writing fails.
+ */
+void write_journal_record(FILE *fp, const ldb_entry_t &entry);
 
 } // namespace nplex

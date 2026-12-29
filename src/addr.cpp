@@ -12,28 +12,12 @@
 // Hostname pattern (according to rfc-1123).
 #define HOSTNAME_PATTERN "^(([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])\\.)*([A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\\-]{0,61}[A-Za-z0-9])$"
 
-namespace {
-    const std::regex &ipv4_regex()
-    {
-        static const std::regex regex{IPV4_PATTERN, std::regex::extended | std::regex::nosubs};
-        return regex;
-    }
-
-    const std::regex &ipv6_regex()
-    {
-        static const std::regex regex{IPV6_PATTERN, std::regex::extended | std::regex::nosubs};
-        return regex;
-    }
-
-    const std::regex &hostname_regex()
-    {
-        static const std::regex regex{HOSTNAME_PATTERN, std::regex::extended | std::regex::nosubs};
-        return regex;
-    }
-}
-
 void nplex::addr_t::parse_address(std::string_view str)
 {
+    static const std::regex ipv4_regex{IPV4_PATTERN, std::regex::extended | std::regex::nosubs};
+    static const std::regex ipv6_regex{IPV6_PATTERN, std::regex::extended | std::regex::nosubs};
+    static const std::regex hostname_regex{HOSTNAME_PATTERN, std::regex::extended | std::regex::nosubs};
+
     auto pos = str.find_last_of(':');
 
     if (pos == std::string::npos)
@@ -61,16 +45,16 @@ void nplex::addr_t::parse_address(std::string_view str)
     {
         host = host.substr(1, host.size() - 2);
 
-        if (!std::regex_match(host.begin(), host.end(), ipv6_regex()))
+        if (!std::regex_match(host.begin(), host.end(), ipv6_regex))
             throw std::invalid_argument(fmt::format("'{}' is an invalid IP6 address", str));
 
         m_family = AF_INET6;
     }
-    else if (std::regex_match(host.begin(), host.end(), ipv4_regex()))
+    else if (std::regex_match(host.begin(), host.end(), ipv4_regex))
     {
         m_family = AF_INET;
     }
-    else if (std::regex_match(host.begin(), host.end(), hostname_regex()))
+    else if (std::regex_match(host.begin(), host.end(), hostname_regex))
     {
         m_family = AF_UNSPEC;
     }

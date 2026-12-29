@@ -292,7 +292,7 @@ nplex::journal_catalog_t nplex::journal_catalog_builder_t::create_catalog()
         }
     );
 
-    if(it == m_files.end())
+    if (it == m_files.end())
         return {};
 
     auto upstream = it->second;

@@ -331,6 +331,7 @@ target_sources(
     ${CMAKE_CURRENT_LIST_DIR}/deps/ini.h
     ${CMAKE_CURRENT_LIST_DIR}/deps/journal.c
     ${CMAKE_CURRENT_LIST_DIR}/deps/journal.h
+    ${CMAKE_CURRENT_LIST_DIR}/deps/jsmn.h
     ${CMAKE_CURRENT_LIST_DIR}/deps/match.c
     ${CMAKE_CURRENT_LIST_DIR}/deps/match.h
     ${CMAKE_CURRENT_LIST_DIR}/deps/proxy_protocol.c
@@ -401,6 +402,11 @@ add_executable(
     ${CMAKE_CURRENT_LIST_DIR}/src/nplex_export.cpp
 )
 
+add_executable(
+    nplex_import
+    ${CMAKE_CURRENT_LIST_DIR}/src/nplex_import.cpp
+)
+
 target_compile_definitions(
     nplex_lib 
     PUBLIC
@@ -450,7 +456,6 @@ set_source_files_properties(
 target_link_libraries(
     nplex_lib
     PRIVATE
-    ${JEMALLOC_LIB}
     Threads::Threads
     ${LIBUV_LIBRARIES}
     fmt::fmt
@@ -466,6 +471,12 @@ target_link_libraries(
 
 target_link_libraries(
     nplex_export
+    PRIVATE
+    nplex_lib
+)
+
+target_link_libraries(
+    nplex_import
     PRIVATE
     nplex_lib
 )

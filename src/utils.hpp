@@ -137,6 +137,25 @@ inline bool is_valid_key(const key_t &key) { return is_valid_key(key.view()); }
 std::string to_iso8601(millis_t ms_since_epoch);
 
 /**
+ * Parse a string representing a UTC datetime in ISO 8601 format to milliseconds since epoch.
+ * 
+ * Supported formats: 
+ *   - "YYYY-MM-DDThh:mm:ss.mmmZ"
+ *   - "YYYY-MM-DDThh:mm:ss.mmm"
+ *   - "YYYY-MM-DDThh:mm:ssZ"
+ *   - "YYYY-MM-DDThh:mm:ss"
+ *   - "YYYY-MM-DDThh:mmZ"
+ *   - "YYYY-MM-DDThh:mm"
+ *   - "YYYY-MM-DD"
+ * 
+ * @param[in] str String representing the datetime.
+ * 
+ * @return Milliseconds since epoch.
+ * @exception nplex_exception Invalid ISO 8601 datetime.
+ */
+millis_t parse_millis(std::string_view str);
+
+/**
  * Get the current UTC time in milliseconds since epoch.
  * 
  * @return Current UTC time in milliseconds since epoch.
@@ -155,6 +174,18 @@ inline millis_t now() {
  * @return Calculated CRC32 checksum.
  */
 std::uint32_t crc32(const char* buf, std::size_t len, std::uint32_t crc0 = 0);
+
+/**
+ * Calculate the next power of 2 greater than or equal to the given number.
+ * 
+ * @see https://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2
+ * 
+ * @param[in] n Input number.
+ * 
+ * @return Next power of 2 greater than or equal to n.
+ * @exception nplex_exception If the result would overflow std::size_t.
+ */
+std::size_t next_pow2(std::size_t n);
 
 /**
  * Serialize an ACL mode to a string.
@@ -221,5 +252,15 @@ std::string to_string(log_level_e level);
  */
 std::string resolve_pattern(const std::string &pattern, std::pair<rev_t, rev_t> rev_range);
 std::string resolve_pattern(const std::string &pattern, rev_t rev);
+
+/**
+ * Check if the given string is a valid UTF-8 text.
+ * Control characters other than '\n', '\t' and '\r' are not allowed.
+ * 
+ * @param[in] str String to check.
+ * 
+ * @return True if the string is a valid UTF-8 text, false otherwise.
+ */
+bool is_utf8_text(std::string_view str);
 
 } // namespace nplex

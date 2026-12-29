@@ -111,6 +111,8 @@ static fb::Offset<nplex::msgs::Update> serialize_update(fb::FlatBufferBuilder &b
     if (user && upserts.empty() && deletes.empty())
         return 0;
 
+    assert(update.meta);
+
     return CreateUpdate(
         builder,
         update.meta->rev,
@@ -173,6 +175,45 @@ static fb::Offset<nplex::msgs::Update> serialize_update(fb::FlatBufferBuilder &b
         builder.CreateString(update->username()),
         update->timestamp(),
         update->tx_type(),
+        (upserts.empty() ? 0 : builder.CreateVector(upserts)),
+        (deletes.empty() ? 0 : builder.CreateVector(deletes))
+    );
+}
+
+[[nodiscard]] 
+static fb::Offset<nplex::msgs::Update> serialize_update(fb::FlatBufferBuilder &builder, const nplex::update_view_t &update)
+{
+    std::vector<Offset<KeyValue>> upserts;
+    std::vector<Offset<String>> deletes;
+
+    upserts.reserve(update.upserts.size());
+    deletes.reserve(update.deletes.size());
+
+    for (const auto &[key, value] : update.upserts)
+    {
+        auto kv = CreateKeyValue(
+            builder, 
+            builder.CreateString(key),
+            builder.CreateVector(
+                reinterpret_cast<const std::uint8_t *>(value.data()), 
+                value.size()
+            )
+        );
+
+        upserts.push_back(kv);
+    }
+
+    for (const auto &key : update.deletes)
+    {
+        deletes.push_back(builder.CreateString(key));
+    }
+
+    return CreateUpdate(
+        builder,
+        update.rev,
+        builder.CreateString(update.username),
+        static_cast<std::uint64_t>(update.timestamp.count()),
+        update.tx_type,
         (upserts.empty() ? 0 : builder.CreateVector(upserts)),
         (deletes.empty() ? 0 : builder.CreateVector(deletes))
     );
@@ -360,6 +401,16 @@ fb::DetachedBuffer nplex::serialize_update(const update_t &update)
     return builder.Release();
 }
 
+fb::DetachedBuffer nplex::serialize_update(const update_view_t &update)
+{
+    FlatBufferBuilder builder;
+
+    auto msg = ::serialize_update(builder, update);
+
+    builder.Finish(msg);
+    return builder.Release();
+}
+
 fb::DetachedBuffer nplex::serialize_snapshot(const snapshot_t &snapshot)
 {
     FlatBufferBuilder builder(DEFAULT_BYTES_SNAPSHOT);
@@ -368,6 +419,57 @@ fb::DetachedBuffer nplex::serialize_snapshot(const snapshot_t &snapshot)
 
     builder.Finish(msg);
     return builder.Release();
+}
+
+// ==========================================================
+// snapshot_builder_t methods
+// ==========================================================
+
+nplex::snapshot_builder_t::snapshot_builder_t(std::size_t initial_size)
+{
+    auto size = std::clamp<std::size_t>(initial_size, MIN_INITIAL_BYTES_UPDATES, MAX_INITIAL_BYTES_UPDATES);
+    m_builder = FlatBufferBuilder(size);
+}
+
+bool nplex::snapshot_builder_t::append(const update_t &update)
+{
+    auto off = ::serialize_update(m_builder, update, nullptr);
+
+    if (off.IsNull())
+        return false;
+
+    m_updates.push_back(off);
+
+    return true;
+}
+
+bool nplex::snapshot_builder_t::append(const update_view_t &update)
+{
+    auto off = ::serialize_update(m_builder, update);
+
+    if (off.IsNull())
+        return false;
+
+    m_updates.push_back(off);
+
+    return true;
+}
+
+fb::DetachedBuffer nplex::snapshot_builder_t::finish(rev_t rev, millis_t timestamp)
+{
+    auto msg = CreateSnapshot(m_builder, 
+        static_cast<std::uint64_t>(rev),
+        static_cast<std::uint64_t>(timestamp.count()),
+        (m_updates.empty() ? 0 : m_builder.CreateVector(m_updates))
+    );
+
+    m_builder.Finish(msg);
+    auto buf = m_builder.Release();
+
+    m_builder.Clear();
+    m_updates.clear();
+
+    return buf;
 }
 
 // ==========================================================

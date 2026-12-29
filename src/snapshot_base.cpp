@@ -75,7 +75,7 @@ nplex::snapshot_file_t::snapshot_file_t(const std::filesystem::path &filepath) :
 // nplex journal functions
 // ==========================================================
 
-std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_from_file(const fs::path &path)
+std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot(const fs::path &path)
 {
     std::streampos file_size = 0;
     snapshot_file_header_t header{};
@@ -84,7 +84,7 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_from
     LOG_TRACE("Reading file {}", path.filename().string());
 
     if (!ifs)
-        throw nplex::nplex_exception("failed to open file");
+        throw nplex_exception("failed to open file");
 
     ifs.seekg(0, std::ios::end);
     file_size = ifs.tellg();
@@ -93,10 +93,10 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_from
     ifs.read(reinterpret_cast<char *>(&header), sizeof(header));
 
     if (!ifs)
-        throw nplex::nplex_exception("invalid snapshot file");
+        throw nplex_exception("invalid snapshot file");
 
     if (!is_valid_header(header))
-        throw nplex::nplex_exception("invalid snapshot header");
+        throw nplex_exception("invalid snapshot header");
 
     auto snapshot_size = static_cast<std::size_t>(file_size) - sizeof(header);
     std::string snapshot(snapshot_size, '\0');
@@ -104,39 +104,46 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot_from
     ifs.read(snapshot.data(), static_cast<std::streamsize>(snapshot_size));
 
     if (!ifs)
-        throw nplex::nplex_exception("failed to read file");
+        throw nplex_exception("failed to read file");
 
     auto checksum = nplex::crc32(snapshot.data(), snapshot.size());
 
     if (checksum != header.checksum)
-        throw nplex::nplex_exception("checksum mismatch");
+        throw nplex_exception("checksum mismatch");
 
     return {header.rev, millis_t{header.timestamp}, snapshot};
 }
 
-std::tuple<nplex::rev_t, nplex::millis_t, std::string_view> nplex::read_snapshot_from_string(const std::string &input)
+std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::read_snapshot(FILE *fp)
 {
-    snapshot_file_header_t header{};
-    std::istringstream iss(input, std::ios::binary);
+    if (!fp)
+        throw nplex_exception("invalid file");
 
-    iss.read(reinterpret_cast<char *>(&header), sizeof(header));
-    if (!iss)
-        throw nplex::nplex_exception("invalid snapshot string");
+    snapshot_file_header_t header{};
+
+    if (fread(&header, sizeof(header), 1, fp) != 1)
+        throw nplex_exception("failed to read snapshot header");
 
     if (!is_valid_header(header))
-        throw nplex::nplex_exception("invalid snapshot header");
+        throw nplex_exception("invalid snapshot header");
 
-    auto snapshot_size = input.size() - sizeof(header);
-    std::string_view snapshot(input.data() + sizeof(header), snapshot_size);
+    std::string content;
+    char buf[8192];
 
-    auto checksum = nplex::crc32(snapshot.data(), snapshot.size());
+    while (size_t n = std::fread(buf, 1, sizeof(buf), fp))
+        content.append(buf, n);
+
+    if (std::ferror(fp))
+        throw nplex_exception("file read error");
+
+    auto checksum = nplex::crc32(content.data(), content.size());
     if (checksum != header.checksum)
-        throw nplex::nplex_exception("checksum mismatch");
+        throw nplex_exception("checksum mismatch");
 
-    return {header.rev, millis_t{header.timestamp}, snapshot};
+    return {header.rev, millis_t{header.timestamp}, std::move(content)};
 }
 
-void nplex::write_snapshot_to_file(rev_t rev, millis_t timestamp, std::string_view data, const fs::path &path)
+void nplex::write_snapshot(rev_t rev, millis_t timestamp, std::string_view data, const fs::path &path)
 {
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs)
@@ -161,4 +168,25 @@ void nplex::write_snapshot_to_file(rev_t rev, millis_t timestamp, std::string_vi
         throw nplex_exception("failed to write snapshot content");
 
     ofs.close();
+}
+
+void nplex::write_snapshot(rev_t rev, millis_t timestamp, std::string_view data, FILE *fp)
+{
+    auto checksum = nplex::crc32(data.data(), data.size());
+    auto ts = static_cast<std::uint64_t>(timestamp.count());
+
+    snapshot_file_header_t header{
+        .schema2_hash = SCHEMA2_HASH,
+        .checksum = checksum,
+        .rev = rev,
+        .timestamp = ts
+    };
+
+    memcpy(&header.magic, SNAPSHOT_FILE_MAGIC_BYTES, sizeof(header.magic));
+
+    if (fwrite(&header, sizeof(header), 1, fp) != 1)
+        throw nplex_exception("failed to write snapshot header");
+
+    if (fwrite(data.data(), 1, data.size(), fp) != data.size())
+        throw nplex_exception("failed to write snapshot content");
 }

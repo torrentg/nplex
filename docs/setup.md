@@ -20,12 +20,13 @@ cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc)
 ```
 
-This produces two binaries in the `build/` directory:
+This produces three binaries in the `build/` directory:
 
 | Binary       | Description |
 |--------------|-------------|
 | `nplex`      | The database server |
 | `nplex_export` | Export file contents as JSON |
+| `nplex_import` | Import JSON contents into binary format |
 
 ## Running nplex
 
@@ -102,12 +103,16 @@ and compile some examples.
 
 ### Support Tools
 
-Use `nplex_export` to export a journal or snapshot file as JSON.
+Use `nplex_export` and `nplex_import` to convert journal and snapshot files from binary to JSON and vice versa.
 
 ```bash
 ./nplex_export -h
 ./nplex_export /path/to/datadir/snapshot-1234.dat | gzip > snapshot-1234.json.gz
 ./nplex_export /path/to/datadir/journal-2048.dat
+
+./nplex_import -h
+./nplex_import -o snapshot-1234-copy.dat snapshot-1234.json.gz
+gunzip ./snapshot-1234.json.gz | ./nplex_import > snapshot-1234-copy.dat
 ```
 
 ## Advanced Build Options
@@ -195,6 +200,7 @@ haproxy -db -f conf/haproxy.cfg
 | [fast-crc32](https://github.com/corsix/fast-crc32/) | Fast CRC32 implementation | MIT, zlib |
 | [croncpp](https://github.com/mariusbancila/croncpp) | A library for handling cron expressions | MIT |
 | [libproxyprotocol](https://github.com/kosmas-valianos/libproxyprotocol) | Proxy protocol parsing library | LGPL-3.0 |
+| [jsmn](https://github.com/zserge/jsmn) | Minimalistic JSON parser | MIT |
 | [doctest](https://github.com/doctest/doctest) | Testing framework | MIT |
 
 ### Shared (system packages)

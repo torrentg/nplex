@@ -3,9 +3,30 @@
 #include "utf8.h"
 #include <fmt/core.h>
 #include <ctime>
+#include <regex>
 #include <iomanip>
+#include <limits>
 #include <arpa/inet.h>
 #include <nmmintrin.h>
+
+// ==========================================================
+// Internal (static) functions
+// ==========================================================
+
+// Time pattern (ISO-8601 UTC extended = YYYY-MM-DDThh:mm:ss.mmmZ).
+#define MDB_TIME_PATTERN "^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(T([0-9]{1,2}):([0-9]{1,2})(:([0-9]{1,2})(\\.([0-9]{1,3}))?)?(Z?))?$"
+
+// Days in month
+static const int days_in_month[] = {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+// Check if year is a leap year
+static bool is_leap_year(int year) {
+    return (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0));
+}
+
+// ==========================================================
+// Nplex functions
+// ==========================================================
 
 std::uint32_t nplex::ntohl_ptr(const char *ptr)
 {
@@ -20,19 +41,16 @@ bool nplex::is_valid_key(std::string_view key)
     if (key.empty())
         return false;
 
-    if (key.front() == ' ' || key.back() == ' ')
+    if (std::isspace(key.front()) || std::isspace(key.back()))
         return false;
 
     if (key.find("//") != std::string_view::npos)
         return false;
 
-    if (key.find('\0') != std::string_view::npos)
-        return false;
-
     if (utf8nvalid(ptr, key.length()) != 0)
         return false;
 
-    // Check for control characters (C0, DEL, C1)
+    // Check for control characters ('\0', DEL, \n, \t, etc)
     while (ptr < end)
     {
         utf8_int32_t cp = 0;
@@ -254,4 +272,105 @@ std::string nplex::resolve_pattern(const std::string &pattern, std::pair<rev_t, 
 std::string nplex::resolve_pattern(const std::string &pattern, rev_t rev)
 {
     return resolve_pattern(pattern, std::make_pair(rev, rev));
+}
+
+std::size_t nplex::next_pow2(std::size_t n)
+{
+    static_assert(sizeof(std::size_t) == 8);
+
+    if (n == 0)
+        return 1;
+
+    constexpr std::size_t largest_power_of_two =
+        std::size_t{1} << (std::numeric_limits<std::size_t>::digits - 1);
+
+    if (n > largest_power_of_two)
+        throw nplex_exception("next power of two overflow");
+
+    n--;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n |= n >> 32;
+
+    return n + 1;
+}
+
+nplex::millis_t nplex::parse_millis(std::string_view str)
+{
+    static const std::regex time_pattern(MDB_TIME_PATTERN);
+    std::cmatch match;
+
+    if (!std::regex_search(str.begin(), str.end(), match, time_pattern))
+        throw nplex_exception("invalid datetime");
+
+    struct tm stm{};
+    int ms = 0;
+
+    stm.tm_year = std::atoi(match[1].str().data());
+    stm.tm_mon = std::atoi(match[2].str().data());
+    stm.tm_mday = std::atoi(match[3].str().data());
+
+    if (!match[4].str().empty())
+    {
+        stm.tm_hour = atoi(match[5].str().data());
+        stm.tm_min = atoi(match[6].str().data());
+        if (!match[7].str().empty()) {
+            stm.tm_sec = atoi(match[8].str().data());
+            if (!match[9].str().empty())
+                ms = atoi(match[10].str().data());
+        }
+    }
+
+    if (stm.tm_year < 1900 || 
+        stm.tm_year > 2100 ||
+        stm.tm_mon  <    1 || 
+        stm.tm_mon  >   12 ||
+        stm.tm_mday <    1 || 
+        stm.tm_mday > days_in_month[stm.tm_mon] ||
+        stm.tm_hour >   23 ||
+        stm.tm_min  >   59 ||
+        stm.tm_sec  >   59 ||
+        ms          >  999)
+        throw nplex_exception("invalid datetime");
+
+    if (!::is_leap_year(stm.tm_year) && 
+        stm.tm_mon == 2 && 
+        stm.tm_mday == 29)
+        throw nplex_exception("invalid datetime");
+
+    stm.tm_year -= 1900;
+    stm.tm_mon -= 1;
+    time_t seconds_utc = std::mktime(&stm) - timezone;
+
+    return millis_t{seconds_utc * 1000 + ms};
+}
+
+bool nplex::is_utf8_text(std::string_view str)
+{
+    if (str.empty())
+        return true;
+
+    utf8_int32_t cp = 0;
+    const utf8_int8_t *ptr = reinterpret_cast<const utf8_int8_t *>(str.data());
+    const utf8_int8_t *end = ptr + str.size();
+
+    if (utf8nvalid(ptr, str.size()))
+        return false;
+
+    // Check for control characters distinct from '\n', '\t' and '\r'
+    while (ptr < end)
+    {
+        ptr = utf8codepoint(ptr, &cp);
+
+        if (cp >= 0x00 && cp <= 0x1F && cp != '\n' && cp != '\t' && cp != '\r')
+            return false;
+
+        if (cp >= 0x7F && cp <= 0x9F)
+            return false;
+    }
+
+    return true;
 }

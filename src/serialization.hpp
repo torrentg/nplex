@@ -11,6 +11,33 @@ class session_t;
 using user_ptr = std::shared_ptr<user_t>;
 using session_ptr = std::shared_ptr<session_t>;
 
+struct update_view_t
+{
+    rev_t rev = 0;
+    std::string_view username;
+    millis_t timestamp;
+    std::uint32_t tx_type = 0;
+    std::vector<std::pair<std::string_view, std::string_view>> upserts;
+    std::vector<std::string_view> deletes;
+};
+
+/**
+ * Builder to create a serialized Snapshot.
+ */
+class snapshot_builder_t
+{
+  public:
+    snapshot_builder_t(std::size_t initial_size = 0);
+
+    bool append(const update_t &update);
+    bool append(const update_view_t &update);
+    DetachedBuffer finish(rev_t rev, millis_t timestamp);
+
+  private:
+    FlatBufferBuilder m_builder;
+    std::vector<fb::Offset<msgs::Update>> m_updates;
+};
+
 /**
  * Builder to create a SnapshotResponse message.
  * If user is provided, only updates relevant to the user are included.
@@ -90,6 +117,7 @@ DetachedBuffer create_ping_response(std::size_t cid, const std::string &payload)
  * @return DetachedBuffer containing the serialized update.
  */
 DetachedBuffer serialize_update(const update_t &update);
+DetachedBuffer serialize_update(const update_view_t &update);
 
 /**
  * Function used to write snapshot files.

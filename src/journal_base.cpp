@@ -9,8 +9,10 @@
 namespace fs = std::filesystem;
 
 // External function declarations (see journal.c)
-extern "C" std::int64_t ldb_parse_header(const char *ptr, size_t len, char *metadata);
-extern "C" std::int64_t ldb_parse_record(const char *ptr, size_t len, ldb_entry_t *entry);
+extern "C" int ldb_read_header_dat(FILE *fp, char *metadata);
+extern "C" int ldb_read_entry_dat(FILE *fp, ldb_entry_t *entry, char **buf, size_t *len);
+extern "C" std::int64_t ldb_write_header_dat(FILE *fp, const char *metadata, size_t metadata_len);
+extern "C" std::int64_t ldb_write_record_dat(FILE *fp, const ldb_entry_t *entry);
 
 // ==========================================================
 // Internal functions
@@ -64,24 +66,6 @@ void check_journal_metadata(const std::shared_ptr<ldb::journal_t> &journal)
         throw nplex::nplex_exception("Invalid journal (schema1 mismatch)");
 }
 
-size_t next_pow2(std::size_t n)
-{
-    static_assert(sizeof(std::size_t) == 8);
-
-    if (n == 0)
-        return 1;
-
-    n--;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
-    n |= n >> 32;
-
-    return n + 1;
-}
-
 const nplex::msgs::Update * get_update(const std::string &content)
 {
     return nplex::cast_to<nplex::msgs::Update>(content);
@@ -120,10 +104,10 @@ nplex::millis_t get_timestamp(const nplex::journal_ptr &journal, nplex::rev_t re
 nplex::journal_file_t::journal_file_t(const fs::path &filepath) : file_path(filepath)
 {
     if (!fs::exists(filepath))
-        throw nplex::nplex_exception("journal file does not exist");
+        throw nplex_exception("journal file does not exist");
 
     if (!fs::is_regular_file(filepath))
-        throw nplex::nplex_exception("journal file is not a regular file");
+        throw nplex_exception("journal file is not a regular file");
 
     file_size = fs::file_size(filepath);
     last_write = fs::last_write_time(filepath);
@@ -192,12 +176,12 @@ nplex::read_journal_result_t nplex::read_journal(const journal_ptr &journal, rev
         int rc = journal->read(seqnum, entries.get(), num_entries, arena.data(), arena.size(), &num_reads);
 
         if (rc != LDB_OK && rc != LDB_ERR_NOT_FOUND)
-            throw nplex::nplex_exception("Failed to read journal entries from seqnum {}: {}", seqnum, ldb_strerror(rc));
+            throw nplex_exception("Failed to read journal entries from seqnum {}: {}", seqnum, ldb_strerror(rc));
 
         for (std::size_t i = 0; i < num_reads; ++i)
         {
             if (entries[i].seqnum != seqnum)
-                throw nplex::nplex_exception("Journal corruption at rev {}", seqnum);
+                throw nplex_exception("Journal corruption at rev {}", seqnum);
 
             seqnum++;
             total_entries++;
@@ -217,7 +201,7 @@ nplex::read_journal_result_t nplex::read_journal(const journal_ptr &journal, rev
             std::size_t need = entries[num_reads].data_len + 32;
 
             if (need > arena.size())
-                arena.resize(::next_pow2(need), 0);
+                arena.resize(next_pow2(need), 0);
         }
     }
 
@@ -227,45 +211,42 @@ nplex::read_journal_result_t nplex::read_journal(const journal_ptr &journal, rev
     return read_journal_result_t{seqnum, total_entries, total_bytes, false};
 }
 
-std::size_t nplex::parse_journal_header(const char *ptr, size_t len)
+void nplex::read_journal_header(FILE *fp)
 {
-    if (!ptr || len < sizeof(journal_meta_t))
-        throw nplex::nplex_exception("Invalid journal header");
-
     char buffer[LDB_METADATA_LEN] = {0};
 
-    // Checking for a valid journal file
-    auto rc = ldb_parse_header(ptr, len, buffer);
-
-    if (rc < 0)
-        throw nplex::nplex_exception("{}", ldb_strerror(rc));
+    if (int rc = ldb_read_header_dat(fp, buffer); rc < 0)
+        throw nplex_exception("{}", ldb_strerror(rc));
 
     const journal_meta_t *meta = reinterpret_cast<const journal_meta_t *>(buffer);
 
     // Checking that journal content is a valid nplex journal
     if (std::memcmp(meta->magic, MAGIC_BYTES.data(), MAGIC_BYTES.size()) != 0)
-        throw nplex::nplex_exception("Invalid journal (magic mismatch)");
+        throw nplex_exception("Invalid journal (magic mismatch)");
 
     // Checking that journal content is compatible with current schema
     if (meta->schema1_hash != SCHEMA1_HASH)
-        throw nplex::nplex_exception("Invalid journal (schema1 mismatch)");
-
-    return static_cast<std::size_t>(rc);
+        throw nplex_exception("Invalid journal (schema1 mismatch)");
 }
 
-std::pair<std::string_view, std::size_t> nplex::parse_journal_record(const char *ptr, size_t len)
+bool nplex::read_journal_record(FILE *fp, ldb_entry_t &entry, char **buf, size_t *len)
 {
-    ldb_entry_t entry;
+    if (int rc = ldb_read_entry_dat(fp, &entry, buf, len); rc < 0)
+        throw nplex_exception("{}", ldb_strerror(rc));
 
-    auto rc = ldb_parse_record(ptr, len, &entry);
+    return (entry.seqnum != 0);
+}
 
-    if (rc == LDB_ERR_NOT_FOUND)
-        return {{}, 0};
+void nplex::write_journal_header(FILE *fp)
+{
+    journal_meta_t metadata{};
 
-    if (rc < 0)
-        throw nplex::nplex_exception("{}", ldb_strerror(rc));
+    if (std::int64_t rc = ldb_write_header_dat(fp, reinterpret_cast<const char *>(&metadata), sizeof(metadata)); rc <= 0)
+        throw nplex_exception("{}", ldb_strerror(rc));
+}
 
-    std::string_view content{static_cast<const char *>(entry.data), entry.data_len};
-
-    return {content, static_cast<std::size_t>(rc)};
+void nplex::write_journal_record(FILE *fp, const ldb_entry_t &entry)
+{
+    if (std::int64_t rc = ldb_write_record_dat(fp, &entry); rc <= 0)
+        throw nplex_exception("{}", ldb_strerror(rc));
 }

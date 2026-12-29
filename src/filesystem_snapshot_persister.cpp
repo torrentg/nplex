@@ -92,7 +92,7 @@ std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapsho
         it = std::prev(it);
 
         try {
-            return read_snapshot_from_file(it->second.file_path);
+            return nplex::read_snapshot(it->second.file_path);
         }
         catch (const std::exception &e) {
             LOG_WARN("Failed to read file {}: {}", it->second.file_path.filename().string(), e.what());
@@ -114,7 +114,7 @@ void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t 
     std::string filename = SNAPSHOT_FILENAME_PREFIX + resolved_pattern + SNAPSHOT_FILENAME_EXTENSION;
 
     try {
-        write_snapshot_to_file(rev, timestamp, data, m_path / filename);
+        nplex::write_snapshot(rev, timestamp, data, m_path / filename);
     }
     catch (...) {
         LOG_ERROR("Failed to write file {}", filename);

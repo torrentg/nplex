@@ -1,17 +1,12 @@
 #include "common.hpp"
+#include "exception.hpp"
 #include "journal_base.hpp"
 #include "snapshot_base.hpp"
 #include "schema.hpp"
 #include "utils.hpp"
 #include "base64.hpp"
 #include "journal.h"
-#include "utf8.h"
-#include <filesystem>
-#include <iostream>
-#include <iterator>
-#include <fstream>
-#include <sstream>
-#include <vector>
+#include <utility>
 #include <cstdio>
 #include <cinttypes>
 #include <cstdlib>
@@ -21,57 +16,118 @@
 
 #define APP_NAME "nplex_export"
 
-static constexpr std::size_t BATCH_SIZE  = 10'000;
-static constexpr std::size_t BATCH_BYTES = 1 * 1024 * 1024;
-
-namespace fs = std::filesystem;
 namespace msgs = nplex::msgs;
-
-static FILE *output = nullptr;
 
 // ==========================================================
 // Support functions
 // ==========================================================
 
-enum class file_type_e : std::uint8_t { 
-    SNAPSHOT, 
-    JOURNAL, 
-    UNKNOWN
+/**
+ * Reader class that wraps a FILE pointer.
+ * 
+ * Problem:
+ *   Uses the magic bytes to identify the file type.
+ *   Input file can be stdin that does not support seeking (backtracking is not possible).
+ *   To solve this we use the fopencookie() that provides a custom read function.
+ */
+class reader_t
+{
+  public:
+
+    reader_t(FILE *fp) { init(fp); }
+    reader_t(const reader_t &) = delete;
+    reader_t &operator=(const reader_t &) = delete;
+    reader_t(reader_t &&other) noexcept = delete;
+    reader_t &operator=(reader_t &&other) = delete;
+    ~reader_t() { close(); }
+
+    FILE * file() { return m_file; }
+    std::string_view magic_bytes() const { return {reinterpret_cast<const char *>(m_magic_bytes), sizeof(m_magic_bytes)}; }
+
+  private:
+    FILE *m_fp = nullptr;
+    FILE *m_file = nullptr;
+    char m_magic_bytes[8] = {0};
+    size_t m_pos = 0;
+
+    void init(FILE *fp)
+    {
+        cookie_io_functions_t io = {
+            .read = reader_t::read,
+            .write = nullptr,
+            .seek = nullptr,
+            .close = nullptr
+        };
+
+        if (ferror(fp))
+            throw nplex::nplex_exception("File error: {}", strerror(errno));
+
+        if (fread(m_magic_bytes, 1, sizeof(m_magic_bytes), fp) != sizeof(m_magic_bytes))
+        {
+            if (ferror(fp))
+                throw nplex::nplex_exception("{}", strerror(errno));
+
+            throw nplex::nplex_exception("incomplete file header");
+        }
+
+        m_fp = fp;
+        m_pos = 0;
+        m_file = fopencookie(this, "rb", io);
+
+        if (!m_file)
+            throw nplex::nplex_exception("{}", strerror(errno));
+    }
+
+    void close()
+    {
+        if (m_file) fclose(m_file);
+        if (m_fp && m_fp != stdin) fclose(m_fp);
+    }
+
+    static ssize_t read(void *cookie, char *buf, size_t size)
+    {
+        reader_t *obj = static_cast<reader_t *>(cookie);
+
+        if (obj->m_pos < sizeof(obj->m_magic_bytes))
+        {
+            std::size_t n = 0;
+            n = sizeof(obj->m_magic_bytes) - obj->m_pos;
+            if (n > size)
+                n = size;
+
+            memcpy(buf, obj->m_magic_bytes + obj->m_pos, n);
+            obj->m_pos += n;
+            return static_cast<ssize_t>(n);
+        }
+
+        size_t n = fread(buf, 1, size, obj->m_fp);
+        return ((n == 0 && ferror(obj->m_fp)) ? -1 : static_cast<ssize_t>(n));
+    }
 };
 
-static file_type_e detect_file_type(std::istream &in)
+/**
+ * Mimics std::scope_exit included in C++23.
+ */
+template<typename F>
+class scope_exit
 {
-    char header[8] = {};
+  public:
+    explicit scope_exit(F f) : func_(std::move(f)) {}
 
-    if (!in.read(header, sizeof(header)))
-        return file_type_e::UNKNOWN;
+    scope_exit(const scope_exit&) = delete;
+    scope_exit& operator=(const scope_exit&) = delete;
 
-    if (std::memcmp(header, SNAPSHOT_FILE_MAGIC_BYTES, sizeof(header)) == 0)
-        return file_type_e::SNAPSHOT;
+    ~scope_exit() noexcept { if (active_) func_(); }
 
-    if (*reinterpret_cast<std::uint64_t *>(header) == LDB_DAT_MAGIC_NUMBER)
-        return file_type_e::JOURNAL;
+    void release() noexcept { active_ = false; }
 
-    return file_type_e::UNKNOWN;
-}
+  private:
+    F func_;
+    bool active_ = true;
+};
 
-static file_type_e detect_file_type(const fs::path &path)
-{
-    if (!fs::exists(path) || !fs::is_regular_file(path))
-        throw std::runtime_error("File not found");
-
-    std::ifstream file(path, std::ios::binary);
-
-    if (!file.is_open())
-        throw std::runtime_error("Unable to open file");
-
-    return detect_file_type(file);
-}
-
-static std::string read_stdin()
-{
-    return {std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
-}
+template<typename F>
+scope_exit(F) -> scope_exit<F>;
 
 // ==========================================================
 // JSON functions
@@ -99,9 +155,12 @@ static void json_append_escaped_text(std::string_view text, std::string &out)
     const char *end = p + text.size();
     const char *start = p;
 
+    // text is a valid UTF8 string without control characters except for '\n', '\r', '\t'
+    // No need to escape with Unicode sequences like \uXXXX
+
     while (p < end)
     {
-        unsigned char c = static_cast<unsigned char>(*p);
+        auto c = static_cast<unsigned char>(*p);
 
         if (c >= 0x20 && c != '"' && c != '\\') {
             ++p;
@@ -115,17 +174,10 @@ static void json_append_escaped_text(std::string_view text, std::string &out)
         {
             case '"':  out.append("\\\""); break;
             case '\\': out.append("\\\\"); break;
-            case '\b': out.append("\\b");  break;
-            case '\f': out.append("\\f");  break;
             case '\n': out.append("\\n");  break;
             case '\r': out.append("\\r");  break;
             case '\t': out.append("\\t");  break;
-            default: {
-                char buf[7];
-                snprintf(buf, sizeof(buf), "\\u%04x", static_cast<int>(c));
-                out.append(buf);
-                break;
-            }
+            default: throw std::runtime_error("invalid control character in JSON string");
         }
 
         start = ++p;
@@ -156,7 +208,7 @@ static void to_json(const msgs::KeyValue *kv, std::string &out)
 
     const char *content = reinterpret_cast<const char *>(kv->value()->data());
     std::size_t length = kv->value()->size();
-    bool is_utf8 = (content && !utf8nvalid(reinterpret_cast<const utf8_int8_t *>(content), length));
+    bool is_utf8 = nplex::is_utf8_text({content, length});
 
     out += "{";
     json_append_text("key", out);
@@ -262,157 +314,72 @@ static void to_json(const msgs::Update *upd, std::string &out)
 // Export functions
 // ==========================================================
 
-static int export_snapshot(std::string_view data)
+static void export_journal(reader_t &reader, FILE *output)
 {
-    try
+    std::string json;
+    ldb_entry_t entry;
+    char *buf = nullptr;
+    std::size_t len = 0;
+    FILE *input = reader.file();
+    scope_exit guard{[&] { free(buf); }};
+
+    nplex::read_journal_header(input);
+
+    fprintf(output, R"({"type":"journal"})" "\n");
+
+    while (nplex::read_journal_record(input, entry, &buf, &len))
     {
-        auto snapshot = nplex::cast_to<msgs::Snapshot>(data);
+        std::string_view content{static_cast<const char *>(entry.data), entry.data_len};
+        auto upd = nplex::cast_to<msgs::Update>(content);
 
-        fprintf(output, R"({"type":"snapshot","rev":%)" PRIu64 R"(,"timestamp":"%s"})" "\n", 
-            snapshot->rev(), nplex::to_iso8601(nplex::millis_t{snapshot->timestamp()}).c_str());
-
-        if (snapshot->updates())
-        {
-            std::string json;
-
-            for (auto upd : *snapshot->updates())
-            {
-                json.clear();
-                to_json(upd, json);
-                fprintf(output, "%s\n", json.c_str());
-            }
-        }
-
-        return EXIT_SUCCESS;
-    }
-    catch(const std::exception &e)
-    {
-        fprintf(stderr, "Error: %s\n", e.what());
-        return EXIT_FAILURE;
+        json.clear();
+        to_json(upd, json);
+        fprintf(output, "%s\n", json.c_str());
     }
 }
 
-static int export_journal_from_file(const fs::path &path)
+static void export_snapshot(reader_t &reader, FILE *output)
 {
-    try
+    auto input = reader.file();
+    auto [rev, timestamp, content] = nplex::read_snapshot(input);
+
+    auto snapshot = nplex::cast_to<msgs::Snapshot>(content);
+
+    fprintf(output, R"({"type":"snapshot","rev":%)" PRIu64 R"(,"timestamp":"%s"})" "\n", 
+        snapshot->rev(), nplex::to_iso8601(nplex::millis_t{snapshot->timestamp()}).c_str());
+
+    if (snapshot->updates())
     {
-        auto journal = nplex::open_journal_file(path, LDB_READONLY | LDB_RECOVER | LDB_CHECK);
-        auto range = journal->range();
-
-        if (range.first == 0) {
-            fprintf(stderr, "Error: Empty journal file\n");
-            return EXIT_FAILURE;
-        }
-
         std::string json;
-        nplex::read_journal_buffers_t buffers(BATCH_SIZE, BATCH_BYTES);
-        nplex::read_journal_callback_f callback = [&json](const ldb_entry_t &entry) {
-            std::string_view data{static_cast<const char *>(entry.data), entry.data_len};
-            auto upd = nplex::cast_to<msgs::Update>(data);
+
+        for (auto upd : *snapshot->updates())
+        {
             json.clear();
             to_json(upd, json);
             fprintf(output, "%s\n", json.c_str());
-            return true;
-        };
-
-        fprintf(output, R"({"type":"journal"})" "\n");
-        read_journal(journal, range.first, callback, buffers);
-
-        return EXIT_SUCCESS;
-    }
-    catch(const std::exception &e)
-    {
-        fprintf(stderr, "Error: %s\n", e.what());
-        return EXIT_FAILURE;
+        }
     }
 }
 
-static int export_journal_from_string(const std::string &data)
+static int do_export(FILE *input, FILE *output)
 {
     try
     {
-        std::string json;
-        const char *ptr = data.data();
-        size_t len = data.size();
+        reader_t reader(input);
 
-        auto header_len = nplex::parse_journal_header(ptr, len);
+        auto magic_bytes = reader.magic_bytes();
 
-        ptr += header_len;
-        len -= header_len;
-
-        fprintf(output, R"({"type":"journal"})" "\n");
-
-        while (true)
-        {
-            auto [content, consumed] = nplex::parse_journal_record(ptr, len);
-
-            if (!consumed)
-                break;
-
-            auto upd = nplex::cast_to<msgs::Update>(content);
-
-            json.clear();
-            to_json(upd, json);
-            fprintf(output, "%s\n", json.c_str());
-
-            ptr += consumed;
-            len -= consumed;
+        if (magic_bytes == SNAPSHOT_FILE_MAGIC_BYTES) {
+            export_snapshot(reader, output);
+            return EXIT_SUCCESS;
         }
 
-        return EXIT_SUCCESS;
-    }
-    catch(const std::exception &e)
-    {
-        fprintf(stderr, "Error: %s\n", e.what());
-        return EXIT_FAILURE;
-    }
-}
-
-static int export_from_stdin()
-{
-    try
-    {
-        std::string data = read_stdin();
-        std::istringstream in(data, std::ios::binary);
-
-        switch (detect_file_type(in))
-        {
-            case file_type_e::SNAPSHOT: {
-                auto [rev, timestamp, content] = nplex::read_snapshot_from_string(data);
-                return export_snapshot(content);
-            }
-            case file_type_e::JOURNAL:
-                return export_journal_from_string(data);
-            default:
-                fprintf(stderr, "Error: Unsupported file format\n");
-                return EXIT_FAILURE;
+        if (magic_bytes == LDB_MAGIC_BYTES_DAT) {
+            export_journal(reader, output);
+            return EXIT_SUCCESS;
         }
-    }
-    catch (const std::exception &e)
-    {
-        fprintf(stderr, "Error: %s\n", e.what());
-        return EXIT_FAILURE;
-    }
-}
 
-static int export_from_file(const char *filename)
-{
-    try
-    {
-        fs::path path = filename;
-
-        switch (detect_file_type(path))
-        {
-            case file_type_e::SNAPSHOT: {
-                auto [rev, timestamp, content] = nplex::read_snapshot_from_file(path);
-                return export_snapshot(content);
-            }
-            case file_type_e::JOURNAL:
-                return export_journal_from_file(path);
-            default:
-                fprintf(stderr, "Error: Unsupported file format\n");
-                return EXIT_FAILURE;
-        }
+        throw nplex::nplex_exception("Unsupported file format");
     }
     catch (const std::exception &e)
     {
@@ -463,29 +430,10 @@ static void print_help()
     );
 }
 
-static bool set_output_file(const char *filename)
-{
-    if (filename == nullptr)
-        return false;
-
-    if (output != nullptr) {
-        fprintf(stderr, "Error: Option -o/--output can only be specified once\n");
-        return false;
-    }
-
-    FILE *file = fopen(filename, "w");
-
-    if (!file) {
-        fprintf(stderr, "Error: Unable to open output file\n");
-        return false;
-    }
-
-    output = file;
-    return true;
-}
-
 int main(int argc, char *argv[])
 {
+    FILE *input = stdin;
+    FILE *output = stdout;
     int opt = 0;
 
     static struct option long_opts[] = {
@@ -506,8 +454,15 @@ int main(int argc, char *argv[])
                 version();
                 return EXIT_SUCCESS;
             case 'o':
-                if (!set_output_file(optarg))
+                if (output != stdout) {
+                    fprintf(stderr, "Error: Option -o/--output can only be specified once\n");
                     return EXIT_FAILURE;
+                }
+                output = fopen(optarg, "w");
+                if (!output) {
+                    fprintf(stderr, "Error: Unable to open output file\n");
+                    return EXIT_FAILURE;
+                }
                 break;
             default:
                 print_help();
@@ -523,21 +478,19 @@ int main(int argc, char *argv[])
     }
 
     if (remaining_args == 0 && isatty(STDIN_FILENO)) {
-        fprintf(stderr, "Error: no input file specified\n");
+        fprintf(stderr, "Error: No input file specified\n");
         return EXIT_FAILURE;
     }
 
-    if (!output)
-        output = stdout;
-
-    int exit_code = EXIT_SUCCESS;
-
-    if (remaining_args == 0)
-        exit_code = export_from_stdin();
-
     if (remaining_args == 1)
-        exit_code = export_from_file(argv[optind]);
+    {
+        input = fopen(argv[optind], "r");
 
-    fclose(output);
-    return exit_code;
+        if (!input) {
+            fprintf(stderr, "Error: Unable to open input file\n");
+            return EXIT_FAILURE;
+        }
+    }
+
+    return do_export(input, output);
 }
