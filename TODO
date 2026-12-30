@@ -3,13 +3,10 @@
 * Add metrics (SNMP+AgentX, prometheus-cpp)
 * Consider to compress snapshots (see https://github.com/mateidavid/zstr)
 * Data replication (see https://github.com/eBay/NuRaft)
-* Create formats.md
-  - Describe journal binary format
-  - Describe snapshot binary format
-  - Describe journal json format
-  - Describe snapshot json format
+* Create network.md
   - Describe network message binary format
   - Describe network protocol
+  - Describe TLS
 * Create architecture.md
   - Main requirements (ex: performance, no-boost, etc)
   - libuv

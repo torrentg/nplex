@@ -20,7 +20,7 @@
 // Support functions
 // ==========================================================
 
-static std::string_view trim(std::string_view str)
+static std::string_view trim_inplace(std::string_view str)
 {
     while (!str.empty() && std::isspace(static_cast<unsigned char>(str.front())))
         str.remove_prefix(1);
@@ -29,7 +29,7 @@ static std::string_view trim(std::string_view str)
     return str;
 }
 
-static std::string_view unescape_text(std::string_view text)
+static std::string_view unescape_text_inplace(std::string_view text)
 {
     char *str = const_cast<char *>(text.data());
     std::size_t pos_read = 0;
@@ -59,27 +59,6 @@ static std::string_view unescape_text(std::string_view text)
     }
 
     return {text.data(), pos_write};
-}
-
-/**
- * FNV-1a hash function for short strings (like JSON keys).
- * 
- * @see https://www.isthe.com/chongo/tech/comp/fnv/
- *
- * @param[in] str The input string.
- * 
- * @return The 64-bit FNV-1a hash of the input string.
- */
-static constexpr std::uint64_t fnv1a(std::string_view str) noexcept
-{
-    std::uint64_t hash = 14695981039346656037ULL;
-
-    for (char c : str) {
-        hash ^= static_cast<std::uint8_t>(c);
-        hash *= 1099511628211ULL;
-    }
-
-    return hash;
 }
 
 /**
@@ -143,6 +122,27 @@ static std::string_view decode_base64_inplace(std::string_view str)
     return std::string_view(data, w);
 }
 
+/**
+ * FNV-1a hash function for short strings (like JSON keys).
+ * 
+ * @see https://www.isthe.com/chongo/tech/comp/fnv/
+ *
+ * @param[in] str The input string.
+ * 
+ * @return The 64-bit FNV-1a hash of the input string.
+ */
+static constexpr std::uint64_t fnv1a(std::string_view str) noexcept
+{
+    std::uint64_t hash = 14695981039346656037ULL;
+
+    for (char c : str) {
+        hash ^= static_cast<std::uint8_t>(c);
+        hash *= 1099511628211ULL;
+    }
+
+    return hash;
+}
+
 // ==========================================================
 // Local types
 // ==========================================================
@@ -189,7 +189,7 @@ class token_t
         auto str = content();
 
         // Unescape the JSON string content in-place.
-        auto unescaped_text = unescape_text(str);
+        auto unescaped_text = unescape_text_inplace(str);
 
         // Update the token if the unescaped text differs.
         if (str.size() != unescaped_text.size())
@@ -448,7 +448,7 @@ class reader_t
 
         m_num_lines++;
 
-        return trim({m_line, static_cast<std::size_t>(len)});
+        return trim_inplace({m_line, static_cast<std::size_t>(len)});
     }
 };
 
@@ -599,7 +599,7 @@ static std::pair<std::string_view, std::string_view> parse_keyval(json_tokens_t 
         case fnv1a("text"):
             if (!nplex::is_utf8_text(value))
                 throw nplex::nplex_exception("invalid UTF-8 string");
-            value = unescape_text(value);
+            value = unescape_text_inplace(value);
             break;
         case fnv1a("base64"):
             value = decode_base64_inplace(value);

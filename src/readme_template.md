@@ -1,7 +1,7 @@
 
-# nplex data directory
+# Nplex data directory
 
-This directory is managed by [nplex](https://github.com/torrentg/nplex),
+This directory is managed by [Nplex](https://github.com/torrentg/nplex),
 a key-value stream database.
 
 The system is designed to let you maintain its files (copy, move, compress, rotate, etc).
@@ -16,7 +16,7 @@ Please follow these rules:
 ## Files
 
 - `nplex.ini` - Configuration file.
-  See the nplex documentation for details.
+  See the Nplex documentation for details.
 
 - `nplex.log` - Log file.
   Created when running daemonized (`-d` flag).

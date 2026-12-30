@@ -107,7 +107,7 @@ foreach(_SCHEMA IN ITEMS schema1 schema2 schema3)
         COMMAND ${FLATC_EXECUTABLE}
             -b --schema
             -o ${CMAKE_CURRENT_BINARY_DIR}
-            ${PROJECT_SOURCE_DIR}/src/${_SCHEMA}.fbs
+            ${_SCHEMA}.fbs
         RESULT_VARIABLE FLATC_BFBS_RESULT
         ERROR_VARIABLE  FLATC_BFBS_ERROR
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/src

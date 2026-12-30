@@ -1,4 +1,4 @@
-# Configuration
+# Nplex Configuration
 
 The configuration file ([`nplex.ini`](../conf/nplex.ini)) uses the INI format.
 

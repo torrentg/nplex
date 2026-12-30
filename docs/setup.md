@@ -1,12 +1,12 @@
 # Getting Started
 
-This document covers building, configuring, running, and understanding the internals of nplex.
+This document explains how to build and run Nplex.
 
 ## Building
 
 ### Prerequisites
 
-Install the required system packages according to your distro (see [Dependencies](#dependencies)): 
+Install the required system packages according to your distro (see [Dependencies](dependencies.md)): 
 
 `C++ compiler, cmake, pkg-config, fmtlib, libuv, flatbuffers, spdlog, jemalloc`
 
@@ -28,7 +28,7 @@ This produces three binaries in the `build/` directory:
 | `nplex_export` | Export file contents as JSON |
 | `nplex_import` | Import JSON contents into binary format |
 
-## Running nplex
+## Running Nplex
 
 ### Getting help
 
@@ -58,8 +58,8 @@ Signals:
   SIGPIPE                Ignored.
 
 Exit status:
-  0                      Finished without errors.
-  1                      Finished with errors.
+  0  Success.
+  1  Error.
 
 Nplex home page: <https://github.com/torrentg/nplex>.
 ```
@@ -70,22 +70,15 @@ Nplex home page: <https://github.com/torrentg/nplex>.
 ./nplex -D /path/to/datadir
 ```
 
-If the directory does not exist, Nplex creates it automatically.\
-If the [`nplex.ini`](../conf/nplex.ini) configuration file does not exist, Nplex create a default one.\
-See the [Configuration Reference](config.md) section below for a full description of all
-settings.
+If the directory does not exist, Nplex creates it automatically. 
+If the [`nplex.ini`](../conf/nplex.ini) configuration file does not exist, 
+Nplex creates a default one.
 
-After running, the Nplex data directory contains:
+See the [Configuration Reference](config.md) section below for a full 
+description of all settings.
 
-| File | Description |
-|------|-------------|
-| `nplex.ini` | Configuration file (created if not exist) |
-| `journal.dat` | Append-only transaction journal |
-| `journal.idx` | Journal index file (recreated if removed) |
-| `journal-XXX.dat` | Archived journals (created according to config file rules) |
-| `journal-XXX.idx` | Archived journal index files |
-| `snapshot-XXX.dat` | Periodic snapshots (created according to config file rules) |
-| `nplex.log` | Log file (when running as daemon with `-d`) |
+See the [Files Overview](files.md) section for details on the structure and 
+purpose of each file in the Nplex data directory.
 
 ### Running a client
 
@@ -182,33 +175,3 @@ lizard -C 20 --language cpp --exclude src/schema.hpp src/*.[ch]pp
 # HAProxy redirecting to Nplex
 haproxy -db -f conf/haproxy.cfg
 ```
-
-## Dependencies
-
-### Static (bundled in `deps/`)
-
-| Library | Description | License |
-|---------|-------------|---------|
-| [FastGlobbing](https://github.com/Robert-van-Engelen/FastGlobbing) | Wildcard pattern matching | BSD-3, CPOL |
-| [counted_ptr](https://github.com/torrentg/counted_ptr) | Reference-counted smart pointer | MIT |
-| [cstring](https://github.com/torrentg/cstring) | Immutable C-string with reference counting | LGPL-3.0 |
-| [journal](https://github.com/torrentg/journal) | Log-structured append-only storage | MIT |
-| [cqueue](https://github.com/torrentg/cqueue) | Circular queue | LGPL-3.0 |
-| [base64](https://github.com/tobiaslocker/base64) | Base64 encoder / decoder | MIT |
-| [utf8.h](https://github.com/sheredom/utf8.h) | UTF-8 string functions | Unlicense |
-| [inih](https://github.com/benhoyt/inih) | INI file parser | BSD-3-Clause |
-| [fast-crc32](https://github.com/corsix/fast-crc32/) | Fast CRC32 implementation | MIT, zlib |
-| [croncpp](https://github.com/mariusbancila/croncpp) | A library for handling cron expressions | MIT |
-| [libproxyprotocol](https://github.com/kosmas-valianos/libproxyprotocol) | Proxy protocol parsing library | LGPL-3.0 |
-| [jsmn](https://github.com/zserge/jsmn) | Minimalistic JSON parser | MIT |
-| [doctest](https://github.com/doctest/doctest) | Testing framework | MIT |
-
-### Shared (system packages)
-
-| Library | Description | License |
-|---------|-------------|---------|
-| [{fmt}](https://github.com/fmtlib/fmt) | String formatting | MIT |
-| [libuv](https://github.com/libuv/libuv) | Cross-platform async I/O | MIT |
-| [flatbuffers](https://github.com/google/flatbuffers) | Efficient binary serialization | Apache-2.0 |
-| [spdlog](https://github.com/gabime/spdlog) | Logging library | MIT |
-| [jemalloc](https://github.com/jemalloc/jemalloc) | A general purpose malloc implementation | FreeBSD |

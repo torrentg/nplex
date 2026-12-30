@@ -60,9 +60,9 @@ SOFTWARE.
  * @see struct ldb_record_dat_t
  * 
  *     header        record1          data1          record2       data2
- * ┌──────┴──────┐┌─────┴─────┐┌────────┴────────┐┌─────┴─────┐┌─────┴─────┐...
- *   magic number    seqnum1       raw bytes 1       seqnum2    raw bytes 2
- *      format       length1                         length2
+ * ┌──────┴──────┐┌─────┴─────┐┌────────┴────────┐┌─────┴─────┐┌──────┴───────┐...
+ *   magic bytes     seqnum1       raw bytes 1       seqnum2      raw bytes 2
+ *      format       length1         padding         length2        padding
  *     metadata      chksum1                         chksum2
  * 
  * idx file format
@@ -76,7 +76,7 @@ SOFTWARE.
  * 
  *      header      record1       record2
  * ┌──────┴──────┐┌─────┴─────┐┌─────┴─────┐...
- *   magic number    offset1      offset2
+ *   magic bytes     offset1      offset2
  *      format
  *      seqnum1
  * 
