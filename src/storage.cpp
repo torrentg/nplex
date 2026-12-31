@@ -45,17 +45,18 @@ void nplex::storage_t::stop()
 nplex::rev_t nplex::storage_t::min_rev()
 {
     auto [min_upd, max_upd] = m_updates_persister->get_updates_range();
-    auto [min_snp, max_snp] = m_snapshot_persister->get_snapshots_range();
 
     assert(min_upd <= max_upd);
-    assert(min_snp <= max_snp);
 
-    // TODO: Case when there are no updates and no snapshots
-    // TODO: Case when there are no updates but snapshots exist
-    // TODO: Case when there are no snapshots but updates exist
-    // TODO: Case when snapshots are lower or upper than updates range
+    if (min_upd <= 1)
+        return min_upd;
 
-    return (min_upd <= 1 ? min_upd : min_snp);
+    auto first_snapshot_rev = m_snapshot_persister->first_snapshot_in_range(min_upd, max_upd);
+
+    if (first_snapshot_rev != 0)
+        return first_snapshot_rev;
+
+    return min_upd;
 }
 
 nplex::rev_t nplex::storage_t::max_rev()

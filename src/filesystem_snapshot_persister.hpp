@@ -30,6 +30,7 @@ class filesystem_snapshot_persister_t : public snapshot_persister_t
     filesystem_snapshot_persister_t &operator=(filesystem_snapshot_persister_t &&) = delete;
 
     std::pair<rev_t, rev_t> get_snapshots_range() override;
+    rev_t first_snapshot_in_range(rev_t min_rev, rev_t max_rev) override;
     std::tuple<rev_t, millis_t, std::string> read_snapshot(rev_t rev) override;
     void write_snapshot(rev_t rev, millis_t timestamp, std::string_view data) override;
 
@@ -44,6 +45,7 @@ class filesystem_snapshot_persister_t : public snapshot_persister_t
     mutable std::mutex m_catalog_mutex;
     millis_t m_last_catalog_update = millis_t::zero();
 
+    rev_t first_snapshot_in_range_from_catalog(rev_t min_rev, rev_t max_rev);
     std::tuple<rev_t, millis_t, std::string> read_snapshot_from_catalog(rev_t rev);
 };
 

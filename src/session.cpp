@@ -737,17 +737,17 @@ void nplex::session_t::push_updates(std::span<const update_t> updates)
 
     while (it != updates.end())
     {
-        if (max_bytes && total_bytes > max_bytes)
+        if (max_bytes && total_bytes >= max_bytes)
             break;
 
         for (; it != updates.end(); ++it)
         {
             const auto bytes = builder.bytes();
 
-            if (max_bytes && (bytes > max_bytes || total_bytes >= max_bytes - bytes))
+            if (!builder.empty() && max_bytes && total_bytes + bytes >= max_bytes)
                 break;
 
-            if (msg_max_bytes && bytes >= msg_max_bytes)
+            if (!builder.empty() && msg_max_bytes && bytes >= msg_max_bytes)
                 break;
 
             m_last_processed_rev = it->meta->rev;

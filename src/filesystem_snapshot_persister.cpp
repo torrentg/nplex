@@ -65,6 +65,34 @@ std::pair<nplex::rev_t, nplex::rev_t> nplex::filesystem_snapshot_persister_t::ge
     return {m_catalog.begin()->first, m_catalog.rbegin()->first};
 }
 
+nplex::rev_t nplex::filesystem_snapshot_persister_t::first_snapshot_in_range_from_catalog(rev_t min_rev, rev_t max_rev)
+{
+    std::lock_guard lock(m_catalog_mutex);
+
+    auto it = m_catalog.lower_bound(min_rev);
+
+    if (it == m_catalog.end() || it->first > max_rev)
+        return 0;
+
+    return it->first;
+}
+
+nplex::rev_t nplex::filesystem_snapshot_persister_t::first_snapshot_in_range(rev_t min_rev, rev_t max_rev)
+{
+    if (min_rev == 0 || max_rev == 0 || min_rev > max_rev)
+        return 0;
+
+    auto rev = first_snapshot_in_range_from_catalog(min_rev, max_rev);
+
+    if (rev != 0)
+        return rev;
+
+    if (update_catalog())
+        return first_snapshot_in_range_from_catalog(min_rev, max_rev);
+
+    return 0;
+}
+
 std::tuple<nplex::rev_t, nplex::millis_t, std::string> nplex::filesystem_snapshot_persister_t::read_snapshot(rev_t rev)
 {
     auto [srev, sts, sdata] = read_snapshot_from_catalog(rev);
@@ -115,6 +143,7 @@ void nplex::filesystem_snapshot_persister_t::write_snapshot(rev_t rev, millis_t 
 
     try {
         nplex::write_snapshot(rev, timestamp, data, m_path / filename);
+        update_catalog(true);
     }
     catch (...) {
         LOG_ERROR("Failed to write file {}", filename);

@@ -125,6 +125,7 @@ Otherwise, consider established alternatives such as [etcd](https://etcd.io/), [
 - [Files](docs/files.md) - Description of file formats used by Nplex.
 - [Setup](docs/setup.md) - Instructions for building, running, and using Nplex tools.
 - [Configuration](docs/config.md) - All configuration parameters with defaults and descriptions.
+- [Networking](docs/networking.md) - Protocol and message formats used by Nplex.
 - [Dependencies](docs/dependencies.md) - External projects that Nplex depends on and its licenses.
 - [History](docs/history.md) - The story behind Nplex: motivations and lessons learned.
 

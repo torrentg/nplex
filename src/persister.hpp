@@ -88,6 +88,18 @@ class snapshot_persister_t
     virtual std::pair<nplex::rev_t, nplex::rev_t> get_snapshots_range() = 0;
 
     /**
+     * Returns the first snapshot revision within [min_rev, max_rev].
+     *
+     * Returns 0 when there is no snapshot inside the requested range.
+     *
+     * @param[in] min_rev Lower bound (included).
+     * @param[in] max_rev Upper bound (included).
+     *
+     * @throw std::exception on error.
+     */
+    virtual rev_t first_snapshot_in_range(rev_t min_rev, rev_t max_rev) = 0;
+
+    /**
      * Reads the latest snapshot with revision less-than-or-equal to the requested revision.
      *
      * Returns an empty string when no snapshot is available.

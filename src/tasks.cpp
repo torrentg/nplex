@@ -86,7 +86,7 @@ void nplex::read_updates_task_t::run()
             }
 
             // Stop if exceeding the maximum total bytes
-            if (total_bytes + msg_bytes >= max_total_bytes)
+            if (max_total_bytes && total_bytes + msg_bytes >= max_total_bytes)
                 return false;
         }
 
